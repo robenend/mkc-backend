@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { decryptBuffer, encryptBuffer } from '../common/crypto';
 import { config } from '../config';
 
-/** Stores uploads in S3-compatible object storage, or on local disk when no bucket is configured (development). */
+/** Stores uploads in S3-compatible object storage, or on local disk (development, or STORAGE_DRIVER=disk). */
 @Injectable()
 export class StorageService {
   private readonly log = new Logger('StorageService');
@@ -20,8 +20,10 @@ export class StorageService {
 
   constructor() {
     if (!this.s3) {
-      if (config.isProduction) throw new Error('S3_BUCKET (or MINIO_BUCKET) must be configured in production');
-      this.log.warn(`No storage bucket set: storing uploads on local disk in ${this.localRoot}`);
+      if (config.isProduction && !config.storage.onDisk) {
+        throw new Error('Set S3_BUCKET (or MINIO_BUCKET) in production, or STORAGE_DRIVER=disk on a server with a permanent disk');
+      }
+      this.log.warn(`Storing uploads on local disk in ${this.localRoot}`);
     } else {
       this.log.log(`Storing uploads in bucket "${config.storage.bucket}" at ${config.storage.endpoint ?? 'AWS S3'}`);
     }

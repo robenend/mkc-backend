@@ -18,6 +18,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma ./prisma
 COPY package.json ./
+# Uploads, when STORAGE_DRIVER=disk. Mount a volume here.
+RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000
 # Apply pending migrations, encrypt any private data saved before encryption was added, then start.

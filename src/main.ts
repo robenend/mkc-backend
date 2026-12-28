@@ -23,8 +23,8 @@ async function bootstrap() {
   app.enableCors({ origin: config.corsOrigins, credentials: true });
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new ZodExceptionFilter());
-  if (!process.env.S3_BUCKET) {
-    // Development-only local uploads. Served with nosniff and as attachments for non-media types.
+  if (!config.storage.bucket) {
+    // Uploads kept on local disk. Served with nosniff and as attachments for non-media types.
     app.useStaticAssets(config.storage.uploadDir, {
       prefix: '/uploads/',
       setHeaders: (res, path) => {

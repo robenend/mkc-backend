@@ -23,7 +23,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  # Builds the image and starts the real stack: migrations, database, file storage and sign-in.
+  # Builds the image and starts the real stack: migrations, database, sign-in and uploads.
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 15

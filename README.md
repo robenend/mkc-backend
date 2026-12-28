@@ -10,7 +10,7 @@ docker compose up -d --build
 docker compose exec api node prisma/seed.mts     # first time: creates the administrator
 ```
 
-This starts PostgreSQL, MinIO file storage and the API on http://localhost:3000/api/v1. Migrations run at every start.
+This starts PostgreSQL and the API on http://localhost:3000/api/v1. Migrations run at every start. The database and uploaded files are kept in Docker volumes (`db-data`, `uploads`): back up both.
 
 ## Run it for development
 
@@ -19,7 +19,7 @@ Needs Node.js 22.18 or newer.
 ```bash
 npm ci
 cp .env.example .env        # set the values above
-docker compose up -d db storage buckets          # or point DATABASE_URL at any PostgreSQL 15+
+docker compose up -d db          # or point DATABASE_URL at any PostgreSQL 15+
 npm run prisma:generate
 npx prisma migrate deploy
 npm run build && npm run data:encrypt            # only when upgrading a database from before encryption
@@ -27,7 +27,7 @@ npm run prisma:seed
 npm run start:dev
 ```
 
-`npm run prisma:seed:demo` adds sample content (`-- --remove` deletes it). Without `S3_BUCKET` or `MINIO_BUCKET`, uploads go to `uploads/`; production needs real object storage with public reading.
+`npm run prisma:seed:demo` adds sample content (`-- --remove` deletes it). Without `S3_BUCKET` or `MINIO_BUCKET`, uploads go to `uploads/`; production needs S3-compatible object storage with public reading, or `STORAGE_DRIVER=disk` on a server with a permanent disk (the Docker setup does this).
 
 ## Deploy
 
@@ -35,7 +35,7 @@ npm run start:dev
 
 **Render:** *New > Blueprint*, choose this repository ([render.yaml](render.yaml)) and fill in the values it asks for. Render then deploys each push to `main` after the checks pass. On the free plan the service sleeps when idle, which also pauses class reminders and Telegram.
 
-**Any host with Docker:** `docker compose up -d --build`, or build the [Dockerfile](Dockerfile) alone and supply your own database and storage. Put it behind HTTPS.
+**Any host with Docker:** `docker compose up -d --build`, or build the [Dockerfile](Dockerfile) alone and supply your own database and storage. Put it behind HTTPS and set `PUBLIC_API_URL` to its public address, because links to uploaded files use it.
 
 **Vercel is not suitable for this API.** It needs a process that keeps running, for class reminders, Telegram and its caches.
 

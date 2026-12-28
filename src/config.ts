@@ -57,7 +57,7 @@ export const config = {
   // S3-compatible object storage. MINIO_* variables (MinIO style) are accepted as an alternative to S3_*.
   storage: {
     get bucket() {
-      return process.env.S3_BUCKET || process.env.MINIO_BUCKET || '';
+      return this.onDisk ? '' : process.env.S3_BUCKET || process.env.MINIO_BUCKET || '';
     },
     get region() {
       return process.env.S3_REGION || process.env.MINIO_REGION || 'us-east-1';
@@ -84,6 +84,10 @@ export const config = {
       const base = (process.env.MINIO_PUBLIC_URL ?? '').replace(/\/$/, '');
       if (!base) return this.endpoint ? `${this.endpoint.replace(/\/$/, '')}/${this.bucket}` : '';
       return base.endsWith(`/${this.bucket}`) ? base : `${base}/${this.bucket}`;
+    },
+    /** Keep uploads on this machine's disk in production too. Only for a server whose disk is permanent and backed up. */
+    get onDisk() {
+      return process.env.STORAGE_DRIVER === 'disk';
     },
     get uploadDir() {
       return process.env.UPLOAD_DIR ?? 'uploads';
