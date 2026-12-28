@@ -1,0 +1,725 @@
+// Church website and management system — data model.
+// See CHURCH_WEBSITE_PLAN.md §7.
+
+generator client {
+  provider        = "prisma-client-js"
+  // Load related records (speaker, category, …) in the same query instead of one query per relation:
+  // each database round trip is slow when the database is far from the server.
+  previewFeatures = ["relationJoins"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Access ────────────────────────────────────────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  NATIONAL_ADMIN
+  BRANCH_ADMIN
+  PASTOR
+  CONTENT_EDITOR
+  ACCOUNTANT
+  VIEWER
+}
+
+model User {
+  id                   String         @id @default(cuid())
+  /// Name and email are encrypted; `emailHash` (keyed, one-way) finds the account at sign-in.
+  email                String
+  emailHash            String?        @unique
+  name                 String
+  passwordHash         String
+  role                 Role           @default(VIEWER)
+  active               Boolean        @default(true)
+  failedLogins         Int            @default(0)
+  lockedUntil          DateTime?
+  lastLoginAt          DateTime?
+  /// Incremented to invalidate all existing sessions (password change, deactivation).
+  tokenVersion         Int            @default(0)
+  branches             UserBranch[]
+  logins               LoginEvent[]
+  audits               AuditLog[]
+  assigned             Submission[]   @relation("AssignedSubmissions")
+  assignedOut          Submission[]   @relation("SubmissionsAssignedBy")
+  notifications        Notification[] @relation("NotificationRecipient")
+  notificationsSent    Notification[] @relation("NotificationActor")
+  /// Telegram chat the bot sends this user's notifications to.
+  telegramChatId       String?        @unique
+  telegramLinkCode     String?        @unique
+  /// Language for Telegram messages: en, am or om. Null uses the church default.
+  language             String?
+  person               Person?
+  classesTaught        ChurchClass[]  @relation("ClassTeacher")
+  classesAssisting     ChurchClass[]  @relation("ClassAssistant")
+  applicationsReviewed Application[]  @relation("ApplicationReviewer")
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+}
+
+/// Branches a branch-scoped user (branch administrator, pastor) may manage.
+model UserBranch {
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branchId String
+
+  @@id([userId, branchId])
+}
+
+model LoginEvent {
+  id        String   @id @default(cuid())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId    String?
+  email     String
+  success   Boolean
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  branchId  String?
+  summary   String?
+  changes   Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// ─── Organization ──────────────────────────────────────────────────────────
+
+model Branch {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  name            String
+  description     String?
+  about           String?
+  bannerUrl       String?
+  logoUrl         String?
+  address         String?
+  city            String?
+  region          String?
+  latitude        Float?
+  longitude       Float?
+  phone           String?
+  email           String?
+  /// [{ day: "Sunday", time: "09:00", label: "Worship service" }]
+  serviceSchedule Json          @default("[]")
+  /// { facebook?: string, youtube?: string, ... }
+  socialLinks     Json          @default("{}")
+  /// [{ url: string, alt: string }]
+  gallery         Json          @default("[]")
+  enabled         Boolean       @default(true)
+  sortOrder       Int           @default(0)
+  users           UserBranch[]
+  staff           StaffMember[]
+  ministries      Ministry[]
+  sermons         Sermon[]
+  events          Event[]
+  news            NewsPost[]
+  campaigns       Campaign[]
+  donations       Donation[]
+  submissions     Submission[]
+  media           Media[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+/// Names, contacts, bios and photo links are encrypted (see common/field-encryption.ts). Same for Speaker.
+model StaffMember {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  position    String
+  bio         String?
+  photoUrl    String?
+  photoAlt    String?
+  email       String?
+  phone       String?
+  showContact Boolean   @default(false)
+  branch      Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId    String?
+  ministry    Ministry? @relation(fields: [ministryId], references: [id], onDelete: SetNull)
+  ministryId  String?
+  published   Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([branchId])
+}
+
+enum ContentStatus {
+  DRAFT
+  IN_REVIEW
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+model Ministry {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  name           String
+  summary        String?
+  description    String?
+  // mkc.et-style page sections: why the ministry exists, how it started,
+  // its focus areas ([{ title, text }]), and when/where it meets.
+  purpose        String?
+  history        String?
+  focusAreas     Json          @default("[]")
+  meets          String?
+  contactEmail   String?
+  imageUrl       String?
+  imageAlt       String?
+  branches       Branch[]
+  leaders        StaffMember[]
+  sermons        Sermon[]
+  events         Event[]
+  news           NewsPost[]
+  status         ContentStatus @default(DRAFT)
+  publishAt      DateTime?
+  featured       Boolean       @default(false)
+  sortOrder      Int           @default(0)
+  seoTitle       String?
+  seoDescription String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+// ─── Sermons ───────────────────────────────────────────────────────────────
+
+model Speaker {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  /// e.g. "Senior Pastor", "Evangelist"
+  title       String?
+  /// Invited preachers from outside this congregation.
+  guest       Boolean  @default(false)
+  /// Where a guest preacher serves, e.g. "MKC Bole Church" or "Ethiopian Graduate School of Theology".
+  affiliation String?
+  bio         String?
+  photoUrl    String?
+  sermons     Sermon[]
+}
+
+model SermonCategory {
+  id      String   @id @default(cuid())
+  slug    String   @unique
+  name    String
+  sermons Sermon[]
+}
+
+model Sermon {
+  id             String          @id @default(cuid())
+  slug           String          @unique
+  title          String
+  speaker        Speaker?        @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+  speakerId      String?
+  category       SermonCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId     String?
+  branch         Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId       String?
+  ministry       Ministry?       @relation(fields: [ministryId], references: [id], onDelete: SetNull)
+  ministryId     String?
+  preachedOn     DateTime
+  scripture      String?
+  description    String?
+  transcript     String?
+  audioUrl       String?
+  videoUrl       String?
+  imageUrl       String?
+  imageAlt       String?
+  status         ContentStatus   @default(DRAFT)
+  publishAt      DateTime?
+  featured       Boolean         @default(false)
+  seoTitle       String?
+  seoDescription String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([status, preachedOn])
+  @@index([branchId])
+}
+
+// ─── Events ────────────────────────────────────────────────────────────────
+
+model Event {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  title           String
+  summary         String?
+  description     String?
+  startsAt        DateTime
+  endsAt          DateTime?
+  location        String?
+  address         String?
+  imageUrl        String?
+  imageAlt        String?
+  registrationUrl String?
+  contactEmail    String?
+  contactPhone    String?
+  branch          Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId        String?
+  ministry        Ministry?     @relation(fields: [ministryId], references: [id], onDelete: SetNull)
+  ministryId      String?
+  status          ContentStatus @default(DRAFT)
+  publishAt       DateTime?
+  cancelled       Boolean       @default(false)
+  featured        Boolean       @default(false)
+  seoTitle        String?
+  seoDescription  String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([status, startsAt])
+  @@index([branchId])
+}
+
+// ─── News ──────────────────────────────────────────────────────────────────
+
+model Category {
+  id    String     @id @default(cuid())
+  slug  String     @unique
+  name  String
+  posts NewsPost[]
+}
+
+model NewsPost {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  title          String
+  excerpt        String?
+  body           String
+  imageUrl       String?
+  imageAlt       String?
+  category       Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId     String?
+  branch         Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId       String?
+  ministry       Ministry?     @relation(fields: [ministryId], references: [id], onDelete: SetNull)
+  ministryId     String?
+  status         ContentStatus @default(DRAFT)
+  publishAt      DateTime?
+  featured       Boolean       @default(false)
+  seoTitle       String?
+  seoDescription String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([status, publishAt])
+  @@index([branchId])
+}
+
+// ─── Media ─────────────────────────────────────────────────────────────────
+
+model Media {
+  id           String   @id @default(cuid())
+  /// Encrypted, like the file name, link, description and folder.
+  storageKey   String
+  url          String
+  filename     String
+  mimeType     String
+  size         Int
+  alt          String?
+  folder       String?
+  branch       Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId     String?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+}
+
+// ─── Giving ────────────────────────────────────────────────────────────────
+
+model Campaign {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  title            String
+  summary          String?
+  description      String?
+  imageUrl         String?
+  imageAlt         String?
+  goalAmount       Decimal?      @db.Decimal(14, 2)
+  currency         String        @default("ETB")
+  startsAt         DateTime?
+  endsAt           DateTime?
+  bankInstructions String?
+  showProgress     Boolean       @default(true)
+  allowOnline      Boolean       @default(true)
+  branch           Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId         String?
+  status           ContentStatus @default(DRAFT)
+  publishAt        DateTime?
+  featured         Boolean       @default(false)
+  donations        Donation[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+enum DonationStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum DonationMethod {
+  ONLINE
+  BANK_TRANSFER
+  CASH
+  OTHER
+}
+
+model Donation {
+  id            String         @id @default(cuid())
+  campaign      Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignId    String?
+  branch        Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId      String?
+  /// Encrypted, like the donor's details and note (see ENCRYPTED_FIELDS in common/field-encryption.ts).
+  amount        String
+  currency      String         @default("ETB")
+  donorName     String?
+  donorEmail    String?
+  donorPhone    String?
+  anonymous     Boolean        @default(false)
+  status        DonationStatus @default(PENDING)
+  method        DonationMethod @default(ONLINE)
+  provider      String
+  /// Our reference sent to the payment provider.
+  txRef         String         @unique
+  providerRef   String?
+  receiptNumber String?        @unique
+  note          String?
+  recordedById  String?
+  completedAt   DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([campaignId, status])
+  @@index([createdAt])
+}
+
+// ─── Requests ──────────────────────────────────────────────────────────────
+
+enum SubmissionType {
+  CONTACT
+  VOLUNTEER
+  PRAYER
+}
+
+enum SubmissionStatus {
+  NEW
+  IN_PROGRESS
+  FOLLOWED_UP
+  CLOSED
+}
+
+/// Contact messages, volunteer offers and prayer requests.
+/// Message bodies and follow-up notes are encrypted at rest.
+model Submission {
+  id            String           @id @default(cuid())
+  type          SubmissionType
+  name          String?
+  email         String?
+  phone         String?
+  subject       String?
+  messageEnc    String
+  notesEnc      String?
+  branch        Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  branchId      String?
+  /// Submitter asked that this be kept confidential, or an administrator restricted it.
+  restricted    Boolean          @default(false)
+  consent       Boolean          @default(false)
+  status        SubmissionStatus @default(NEW)
+  assignedTo    User?            @relation("AssignedSubmissions", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedToId  String?
+  /// Who assigned it, when, and the (encrypted) note sent with the assignment.
+  assignedBy    User?            @relation("SubmissionsAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  assignedById  String?
+  assignedAt    DateTime?
+  assignNoteEnc String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([type, status])
+  @@index([createdAt])
+}
+
+// ─── Settings ──────────────────────────────────────────────────────────────
+
+/// Key/value site settings (organization, homepage, navigation, footer, social, privacy, theme).
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+enum NotificationType {
+  REVIEW_REQUESTED
+  APPROVED
+  CHANGES_REQUESTED
+  REQUEST_RECEIVED
+  REQUEST_ASSIGNED
+  REQUEST_UPDATED
+  APPLICATION_RECEIVED
+  CLASS_CHANGED
+}
+
+/// In-app notifications for staff, e.g. "a pastor submitted a sermon for approval".
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  /// Who caused it (the submitter or the reviewer).
+  actorId   String?
+  actor     User?            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  type      NotificationType
+  title     String
+  body      String?
+  /// Management page to open, e.g. /manage/sermons/<id>.
+  link      String?
+  /// Audit entity name and record id the notification is about.
+  entity    String?
+  entityId  String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+  @@index([entity, entityId, type])
+}
+
+// ─── People register ───────────────────────────────────────────────────────
+
+enum PersonStage {
+  VISITOR
+  ATTENDER
+  NEW_BELIEVER
+  MEMBER
+  INACTIVE
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+/// Someone in the congregation: visitor, attender or member. Separate from staff logins (User).
+/// Name, contact details, birth date and notes are encrypted (see ENCRYPTED_FIELDS in common/field-encryption.ts).
+model Person {
+  id               String              @id @default(cuid())
+  fullName         String
+  gender           Gender?
+  /// ISO date-time text, encrypted.
+  birthDate        String?
+  phone            String?
+  email            String?
+  area             String?
+  address          String?
+  maritalStatus    String?
+  occupation       String?
+  photoUrl         String?
+  stage            PersonStage         @default(ATTENDER)
+  salvationDate    DateTime?
+  baptized         Boolean             @default(false)
+  baptismDate      DateTime?
+  baptismChurch    String?
+  membershipDate   DateTime?
+  previousChurch   String?
+  notes            String?
+  consentContact   Boolean             @default(false)
+  telegramChatId   String?             @unique
+  telegramLinkCode String?             @unique
+  /// Language for Telegram messages: en, am or om. Null uses the church default.
+  language         String?
+  /// Set when this person also has a staff login.
+  user             User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId           String?             @unique
+  classes          ClassMember[]
+  attendance       SessionAttendance[]
+  applications     Application[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([stage])
+}
+
+// ─── Membership, baptism and transfer applications ─────────────────────────
+
+enum ApplicationType {
+  MEMBERSHIP
+  BAPTISM
+  TRANSFER
+}
+
+enum ApplicationStatus {
+  NEW
+  IN_REVIEW
+  APPROVED
+  DECLINED
+}
+
+/// A form filled on the website. Answers are encrypted; name, phone and email too.
+model Application {
+  id            String                @id @default(cuid())
+  type          ApplicationType
+  status        ApplicationStatus     @default(NEW)
+  fullName      String
+  phone         String
+  email         String?
+  answersEnc    String
+  person        Person?               @relation(fields: [personId], references: [id], onDelete: SetNull)
+  personId      String?
+  reviewedBy    User?                 @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNoteEnc String?
+  documents     ApplicationDocument[]
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([type, status])
+  @@index([createdAt])
+}
+
+/// An uploaded document (e.g. a transfer letter). Stored encrypted in private object storage.
+model ApplicationDocument {
+  id            String      @id @default(cuid())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  applicationId String
+  fileName      String
+  mimeType      String
+  size          Int
+  storageKey    String
+  createdAt     DateTime    @default(now())
+}
+
+// ─── Courses and classes ───────────────────────────────────────────────────
+
+/// What is taught, e.g. "New believers", "Baptism class", "Marriage preparation".
+model Course {
+  id           String        @id @default(cuid())
+  name         String
+  slug         String        @unique
+  description  String?
+  /// Planned number of sessions, and how many a person must attend to complete it.
+  sessionCount Int?
+  passCount    Int?
+  /// Class messages give the Ethiopian date (international one in brackets) and the Ethiopian 12-hour clock.
+  ethiopianTime Boolean      @default(false)
+  active       Boolean       @default(true)
+  classes      ChurchClass[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+enum ClassStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+/// One group of people taking a course with a teacher, on a weekly schedule.
+model ChurchClass {
+  id          String         @id @default(cuid())
+  course      Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  courseId    String
+  name        String
+  teacher     User           @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  teacherId   String
+  assistant   User?          @relation("ClassAssistant", fields: [assistantId], references: [id], onDelete: SetNull)
+  assistantId String?
+  location    String?
+  /// Weekly slots: [{ day: 0-6 (Sunday = 0), start: "18:00", end: "19:30" }]
+  schedule    Json           @default("[]")
+  startsOn    DateTime
+  endsOn      DateTime?
+  status      ClassStatus    @default(ACTIVE)
+  notes       String?
+  members     ClassMember[]
+  sessions    ClassSession[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([teacherId])
+  @@index([courseId])
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  COMPLETED
+  DROPPED
+}
+
+model ClassMember {
+  id          String           @id @default(cuid())
+  class       ChurchClass      @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId     String
+  person      Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId    String
+  status      EnrollmentStatus @default(ENROLLED)
+  joinedAt    DateTime         @default(now())
+  completedAt DateTime?
+
+  @@unique([classId, personId])
+}
+
+enum SessionStatus {
+  SCHEDULED
+  HELD
+  CANCELLED
+}
+
+/// One meeting of a class. A rescheduled session keeps its original time.
+model ClassSession {
+  id               String              @id @default(cuid())
+  class            ChurchClass         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId          String
+  startsAt         DateTime
+  endsAt           DateTime?
+  originalStartsAt DateTime?
+  status           SessionStatus       @default(SCHEDULED)
+  topic            String?
+  location         String?
+  /// Reason for a cancellation or change, shown to members.
+  note             String?
+  remindedAt       DateTime?
+  attendance       SessionAttendance[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([classId, startsAt])
+  @@index([status, startsAt])
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  EXCUSED
+}
+
+model SessionAttendance {
+  id        String           @id @default(cuid())
+  session   ClassSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId String
+  person    Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId  String
+  status    AttendanceStatus
+  updatedAt DateTime         @updatedAt
+
+  @@unique([sessionId, personId])
+}

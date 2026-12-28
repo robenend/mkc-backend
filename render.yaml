@@ -1,0 +1,30 @@
+# Render Blueprint: New > Blueprint > choose this repository. Render asks for each `sync: false` value.
+# Deploys each push to main once the GitHub checks pass.
+services:
+  - type: web
+    name: mkc-backend
+    runtime: docker
+    plan: free
+    region: virginia # next to the Neon database (us-east-1)
+    branch: main
+    autoDeployTrigger: checksPass
+    healthCheckPath: /api/v1/health
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: SESSION_HOURS, value: "12" }
+      - { key: MAX_UPLOAD_MB, value: "50" }
+      - { key: PAYMENT_PROVIDER, value: manual }
+      - { key: JWT_SECRET, generateValue: true }
+      # Must match the key the database was encrypted with. Keep a copy: data cannot be read without it.
+      - { key: DATA_ENCRYPTION_KEY, sync: false }
+      - { key: DATABASE_URL, sync: false }
+      # Address of the website, e.g. https://mkc-front.vercel.app
+      - { key: CORS_ORIGINS, sync: false }
+      - { key: PUBLIC_SITE_URL, sync: false }
+      # Address of this service, e.g. https://mkc-backend.onrender.com
+      - { key: PUBLIC_API_URL, sync: false }
+      - { key: S3_BUCKET, sync: false }
+      - { key: S3_ENDPOINT, sync: false }
+      - { key: S3_ACCESS_KEY_ID, sync: false }
+      - { key: S3_SECRET_ACCESS_KEY, sync: false }
+      - { key: S3_PUBLIC_URL, sync: false }

@@ -1,0 +1,44 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { config } from '../config';
+
+const VERSION = 'v1';
+
+/** AES-256-GCM encryption for sensitive free text (prayer requests, messages, follow-up notes). */
+export function encrypt(plain: string, key: Buffer = config.dataEncryptionKey): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return [VERSION, iv.toString('base64'), tag.toString('base64'), data.toString('base64')].join(':');
+}
+
+export function decrypt(payload: string, key: Buffer = config.dataEncryptionKey): string {
+  const [version, iv, tag, data] = payload.split(':');
+  if (version !== VERSION || !iv || !tag || data === undefined) throw new Error('Unrecognized encrypted payload');
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(tag, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+}
+
+export function decryptOrNull(payload: string | null | undefined): string | null {
+  if (!payload) return null;
+  try {
+    return decrypt(payload);
+  } catch {
+    return '[unable to decrypt]';
+  }
+}
+
+/** AES-256-GCM for files: [12-byte iv][16-byte tag][ciphertext]. */
+export function encryptBuffer(plain: Buffer, key: Buffer = config.dataEncryptionKey): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]);
+}
+
+export function decryptBuffer(payload: Buffer, key: Buffer = config.dataEncryptionKey): Buffer {
+  const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12));
+  decipher.setAuthTag(payload.subarray(12, 28));
+  return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]);
+}
