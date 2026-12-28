@@ -10,7 +10,7 @@ import { assertBranchAccess, assertCan, AuthUser, branchScopeWhere } from '../au
 import { optDate, optEmail, optId, optText, pageParams, sortParam, str } from '../common/validation';
 import { amountText, groupAmounts, inIdOrder, matchesText, sortByField, sumDonations } from '../common/encrypted-query';
 import { PrismaService } from '../prisma.service';
-import { GivingService, newReference } from './giving.service';
+import { GivingService } from './giving.service';
 
 const checkoutSchema = z.object({
   campaignSlug: optText(100),
@@ -47,10 +47,10 @@ export class PublicGivingController {
   }
 
   /** Receipt / confirmation page data. Only non-sensitive fields are returned. */
-  @Get('receipt/:txRef')
+  @Get('receipt/:key')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  async receipt(@Param('txRef') txRef: string) {
-    const donation = await this.giving.reconcile(txRef);
+  async receipt(@Param('key') key: string) {
+    const donation = await this.giving.forReceipt(key);
     if (!donation) throw new NotFoundException('Gift not found');
     const campaign = donation.campaignId
       ? await this.prisma.campaign.findUnique({ where: { id: donation.campaignId }, select: { title: true, slug: true, bankInstructions: true } })
@@ -195,10 +195,10 @@ export class ManageDonationsController {
         anonymous: input.anonymous,
         note: input.note,
         provider: 'manual',
-        txRef: newReference('GIFT'),
+        txRef: await this.giving.newGiftReference(),
         status: 'COMPLETED',
         completedAt: when,
-        receiptNumber: newReference('R'),
+        receiptNumber: await this.giving.newReceiptNumber(),
         recordedById: user.id,
       },
     });
@@ -218,7 +218,7 @@ export class ManageDonationsController {
       data: {
         status: input.status,
         note: input.note,
-        ...(completing ? { completedAt: new Date(), receiptNumber: donation.receiptNumber ?? newReference('R') } : {}),
+        ...(completing ? { completedAt: new Date(), receiptNumber: donation.receiptNumber ?? (await this.giving.newReceiptNumber()) } : {}),
       },
     });
     await this.audit.log(user, 'update', 'Donation', id, {
