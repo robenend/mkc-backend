@@ -31,6 +31,8 @@ import { SettingsController } from './settings/settings.controller';
 import { SettingsService } from './settings/settings.service';
 import { ManageSubmissionsController, PublicSubmissionsController } from './submissions/submissions.controller';
 import { TranslationsController } from './translations/translations.controller';
+import { TranslationSettingsController } from './translations/translation-settings.controller';
+import { TranslatorService } from './translations/translators';
 import { TranslationService } from './translations/translations.service';
 import { UsersController } from './users/users.controller';
 
@@ -66,6 +68,7 @@ import { UsersController } from './users/users.controller';
     PeopleExtrasController,
     TelegramAccountController,
     TranslationsController,
+    TranslationSettingsController,
     ...RESOURCES.map(createResourceController),
   ],
   providers: [
@@ -77,6 +80,7 @@ import { UsersController } from './users/users.controller';
     ClassRemindersService,
     SettingsService,
     TranslationService,
+    TranslatorService,
     GivingService,
     StorageService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },

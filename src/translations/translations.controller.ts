@@ -11,7 +11,7 @@ import { SETTING_KEYS, SettingKey } from '../settings/settings';
 import { SettingsService } from '../settings/settings.service';
 import { leaves, mergeTexts, outdated, StoredTexts, TEXTS } from './texts';
 import { isLang, Lang } from './translations.service';
-import { BY_HAND, machineTranslate, MAX_TEXT, translators } from './translators';
+import { BY_HAND, MAX_TEXT, TranslatorService } from './translators';
 
 const saveSchema = z.object({
   texts: z.record(z.string().max(120), z.string().max(200_000)),
@@ -32,6 +32,7 @@ export class TranslationsController {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly translator: TranslatorService,
   ) {}
 
   private async target(user: AuthUser, path: string, id: string, action: Action): Promise<Target> {
@@ -73,13 +74,14 @@ export class TranslationsController {
   }
 
   private async present(t: Target) {
-    const [original, rows] = await Promise.all([
+    const [services, original, rows] = await Promise.all([
+      this.translator.list(),
       this.originalLang(t),
       this.prisma.translation.findMany({ where: { entity: t.entity, entityId: t.entityId } }),
     ]);
     return {
       original,
-      services: translators(),
+      services,
       byHand: BY_HAND,
       texts: leaves(t.texts, t.record).map(({ path, text }) => ({ path, text })),
       translations: Object.fromEntries(rows.map((r) => {
@@ -141,7 +143,7 @@ export class TranslationsController {
     if (leaf.text.length > MAX_TEXT) throw new BadRequestException('This text is too long to translate automatically.');
     const from = await this.originalLang(t);
     if (from === lang) throw new BadRequestException('The original is already written in this language.');
-    return machineTranslate(leaf.text, from, lang, input.service);
+    return this.translator.translate(leaf.text, from, lang, input.service);
   }
 
   @Delete(':lang')
