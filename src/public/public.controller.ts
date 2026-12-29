@@ -6,25 +6,26 @@ import { pageParams, str } from '../common/validation';
 import { withTotals } from '../giving/campaign-totals';
 import { PrismaService } from '../prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { TranslationService } from '../translations/translations.service';
 
 const branchSummary = { select: { id: true, name: true, slug: true } };
 const sermonInclude = {
-  speaker: { select: { name: true, slug: true, title: true, guest: true, affiliation: true } },
-  category: { select: { name: true, slug: true } },
+  speaker: { select: { id: true, name: true, slug: true, title: true, guest: true, affiliation: true } },
+  category: { select: { id: true, name: true, slug: true } },
   branch: branchSummary,
 };
 const sermonListSelect = {
   id: true, slug: true, title: true, preachedOn: true, scripture: true, description: true,
   audioUrl: true, videoUrl: true, imageUrl: true, imageAlt: true, ...sermonInclude,
 };
-const eventInclude = { branch: branchSummary, ministry: { select: { name: true, slug: true } } };
+const eventInclude = { branch: branchSummary, ministry: { select: { id: true, name: true, slug: true } } };
 const newsListSelect = {
   id: true, slug: true, title: true, excerpt: true, imageUrl: true, imageAlt: true, publishAt: true, createdAt: true,
-  category: { select: { name: true, slug: true } }, branch: branchSummary,
+  category: { select: { id: true, name: true, slug: true } }, branch: branchSummary,
 };
 const staffSelect = {
   id: true, slug: true, name: true, position: true, bio: true, photoUrl: true, photoAlt: true,
-  email: true, phone: true, showContact: true, branch: branchSummary, ministry: { select: { name: true, slug: true } },
+  email: true, phone: true, showContact: true, branch: branchSummary, ministry: { select: { id: true, name: true, slug: true } },
 };
 
 /** Strip contact details from staff who have not opted in to showing them. */
@@ -48,25 +49,29 @@ const notCancelledUpcoming = (now: Date) => ({
   OR: [{ startsAt: { gte: now } }, { endsAt: { gte: now } }],
 });
 
-/** Read-only API for the public website. Only published content from enabled branches is returned. */
+/**
+ * Read-only API for the public website. Only published content from enabled branches is returned.
+ * `?lang=am` shows texts in that language where a checked translation exists.
+ */
 @Controller('public')
 export class PublicController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly translations: TranslationService,
   ) {}
 
   @Get('site')
-  async site() {
+  async site(@Query('lang') lang?: string) {
     const [settings, branches] = await Promise.all([
-      this.settings.publicSettings(),
+      this.settings.publicSettings().then((s) => this.translations.localizeSettings(lang, s)),
       this.prisma.branch.count({ where: { enabled: true } }),
     ]);
     return { settings, branchCount: branches };
   }
 
   @Get('home')
-  async home() {
+  async home(@Query('lang') lang?: string) {
     const now = new Date();
     const published = publicContentWhere(now);
     const [ministries, sermons, news, events, campaigns, counts] = await Promise.all([
@@ -102,14 +107,15 @@ export class PublicController {
         this.prisma.staffMember.count({ where: { published: true } }),
       ]).then(([ministries, sermons, events, staff]) => ({ ministries, sermons, events, staff })),
     ]);
+    await this.translations.localize(lang, { Ministry: ministries, Sermon: sermons, NewsPost: news, Event: events, Campaign: campaigns });
     return { ministries, sermons, news, events, campaigns: await withTotals(this.prisma, campaigns), counts };
   }
 
   // ─── Branches ────────────────────────────────────────────────────────────
 
   @Get('branches')
-  async branches() {
-    return this.prisma.branch.findMany({
+  async branches(@Query('lang') lang?: string) {
+    const branches = await this.prisma.branch.findMany({
       where: { enabled: true },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       select: {
@@ -117,10 +123,12 @@ export class PublicController {
         address: true, logoUrl: true, bannerUrl: true, serviceSchedule: true, phone: true,
       },
     });
+    await this.translations.localize(lang, { Branch: branches });
+    return branches;
   }
 
   @Get('branches/:slug')
-  async branch(@Param('slug') slug: string) {
+  async branch(@Param('slug') slug: string, @Query('lang') lang?: string) {
     const branch = await this.prisma.branch.findFirst({ where: { slug, enabled: true } });
     if (!branch) throw new NotFoundException('Branch not found');
     const now = new Date();
@@ -147,6 +155,7 @@ export class PublicController {
       }),
       this.prisma.campaign.findMany({ where: { AND: [activeCampaignWhere(now), mine] }, take: 3 }),
     ]);
+    await this.translations.localize(lang, { Branch: branch, StaffMember: staff, Ministry: ministries, Event: events, Sermon: sermons, NewsPost: news, Campaign: campaigns });
     return {
       branch,
       staff: staff.map(publicStaff),
@@ -170,6 +179,7 @@ export class PublicController {
     // Names are encrypted, so staff are put in order here.
     const all = await this.prisma.staffMember.findMany({ where, select: { ...staffSelect, sortOrder: true } });
     const items = sortByKeys(all, [['sortOrder', 'asc'], ['name', 'asc'], ['id', 'asc']]).slice(skip, skip + take);
+    await this.translations.localize(query.lang, { StaffMember: items });
     return { items: items.map(({ sortOrder: _order, ...s }) => publicStaff(s)), total: all.length, page, pageSize };
   }
 
@@ -189,11 +199,12 @@ export class PublicController {
       }),
       this.prisma.ministry.count({ where }),
     ]);
+    await this.translations.localize(query.lang, { Ministry: items });
     return { items, total, page, pageSize };
   }
 
   @Get('ministries/:slug')
-  async ministry(@Param('slug') slug: string) {
+  async ministry(@Param('slug') slug: string, @Query('lang') lang?: string) {
     const now = new Date();
     const ministry = await this.prisma.ministry.findFirst({
       where: { AND: [{ slug }, publicContentWhere(now, { branchRelation: false })] },
@@ -218,6 +229,7 @@ export class PublicController {
     const at = all.findIndex((x) => x.id === ministry.id);
     const prev = at > 0 ? all[at - 1] : null;
     const next = at >= 0 && at < all.length - 1 ? all[at + 1] : null;
+    await this.translations.localize(lang, { Ministry: [ministry, ...all], StaffMember: leaders, Event: events, NewsPost: news, Sermon: sermons });
     return { ministry, leaders: leaders.map(publicStaff), events, news, sermons, others: all, prev, next };
   }
 
@@ -235,6 +247,7 @@ export class PublicController {
           { scripture: { contains: q, mode: 'insensitive' } },
           { description: { contains: q, mode: 'insensitive' } },
           { speakerId: { in: await speakerIdsNamed(this.prisma, q) } },
+          { id: { in: await this.translations.idsMatching(query.lang, 'Sermon', q, ['title', 'scripture', 'description']) } },
         ],
       });
     }
@@ -246,27 +259,29 @@ export class PublicController {
       this.prisma.sermon.findMany({ where, orderBy: { preachedOn: 'desc' }, skip, take, select: sermonListSelect }),
       this.prisma.sermon.count({ where }),
     ]);
+    await this.translations.localize(query.lang, { Sermon: items });
     return { items, total, page, pageSize };
   }
 
   @Get('sermon-filters')
-  async sermonFilters() {
+  async sermonFilters(@Query('lang') lang?: string) {
     const used = { sermons: { some: publicContentWhere() } };
     const [speakers, categories] = await Promise.all([
-      this.prisma.speaker.findMany({ where: used, select: { name: true, slug: true } }).then((s) => sortByField(s, 'name', 'asc')),
-      this.prisma.sermonCategory.findMany({ where: used, orderBy: { name: 'asc' }, select: { name: true, slug: true } }),
+      this.prisma.speaker.findMany({ where: used, select: { id: true, name: true, slug: true } }).then((s) => sortByField(s, 'name', 'asc')),
+      this.prisma.sermonCategory.findMany({ where: used, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true } }),
     ]);
+    await this.translations.localize(lang, { Speaker: speakers, SermonCategory: categories });
     return { speakers, categories };
   }
 
   @Get('sermons/:slug')
-  async sermon(@Param('slug') slug: string) {
+  async sermon(@Param('slug') slug: string, @Query('lang') lang?: string) {
     const sermon = await this.prisma.sermon.findFirst({
       where: { AND: [{ slug }, publicContentWhere()] },
       include: {
         ...sermonInclude,
-        speaker: { select: { name: true, slug: true, title: true, guest: true, affiliation: true, bio: true, photoUrl: true } },
-        ministry: { select: { name: true, slug: true } },
+        speaker: { select: { id: true, name: true, slug: true, title: true, guest: true, affiliation: true, bio: true, photoUrl: true } },
+        ministry: { select: { id: true, name: true, slug: true } },
       },
     });
     if (!sermon) throw new NotFoundException('Sermon not found');
@@ -294,6 +309,7 @@ export class PublicController {
     ]);
     // "More messages": same series or preacher first, topped up with the latest.
     const more = [...related, ...latest.filter((x) => !related.some((r) => r.id === x.id))].slice(0, 3);
+    await this.translations.localize(lang, { Sermon: [sermon, newer, older, ...more] });
     return { ...sermon, newer, older, more };
   }
 
@@ -313,11 +329,12 @@ export class PublicController {
       this.prisma.event.findMany({ where, orderBy: { startsAt: past ? 'desc' : 'asc' }, skip, take, include: eventInclude }),
       this.prisma.event.count({ where }),
     ]);
+    await this.translations.localize(query.lang, { Event: items });
     return { items, total, page, pageSize };
   }
 
   @Get('events/:slug')
-  async event(@Param('slug') slug: string) {
+  async event(@Param('slug') slug: string, @Query('lang') lang?: string) {
     const event = await this.prisma.event.findFirst({ where: { AND: [{ slug }, publicContentWhere()] }, include: eventInclude });
     if (!event) throw new NotFoundException('Event not found');
     const now = new Date();
@@ -329,6 +346,7 @@ export class PublicController {
       include: eventInclude,
     });
     const more = [...upcoming.filter((x) => event.ministryId && x.ministryId === event.ministryId), ...upcoming.filter((x) => !event.ministryId || x.ministryId !== event.ministryId)].slice(0, 3);
+    await this.translations.localize(lang, { Event: [event, ...more] });
     return { ...event, more };
   }
 
@@ -344,16 +362,17 @@ export class PublicController {
     const [items, total, categories] = await Promise.all([
       this.prisma.newsPost.findMany({ where, orderBy: { publishAt: { sort: 'desc', nulls: 'last' } }, skip, take, select: newsListSelect }),
       this.prisma.newsPost.count({ where }),
-      this.prisma.category.findMany({ where: { posts: { some: publicContentWhere() } }, orderBy: { name: 'asc' }, select: { name: true, slug: true } }),
+      this.prisma.category.findMany({ where: { posts: { some: publicContentWhere() } }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true } }),
     ]);
+    await this.translations.localize(query.lang, { NewsPost: items, Category: categories });
     return { items, total, page, pageSize, categories };
   }
 
   @Get('news/:slug')
-  async newsPost(@Param('slug') slug: string) {
+  async newsPost(@Param('slug') slug: string, @Query('lang') lang?: string) {
     const post = await this.prisma.newsPost.findFirst({
       where: { AND: [{ slug }, publicContentWhere()] },
-      include: { category: { select: { name: true, slug: true } }, branch: branchSummary, ministry: { select: { name: true, slug: true } } },
+      include: { category: { select: { id: true, name: true, slug: true } }, branch: branchSummary, ministry: { select: { id: true, name: true, slug: true } } },
     });
     if (!post) throw new NotFoundException('Article not found');
     const published = publicContentWhere();
@@ -368,16 +387,20 @@ export class PublicController {
       this.prisma.category.findMany({
         where: { posts: { some: published } },
         orderBy: { name: 'asc' },
-        select: { name: true, slug: true, _count: { select: { posts: { where: published } } } },
+        select: { id: true, name: true, slug: true, _count: { select: { posts: { where: published } } } },
       }),
     ]);
     const at = stream.findIndex((x) => x.id === post.id);
+    const recent = stream.filter((x) => x.id !== post.id).slice(0, 4);
+    const newer = at > 0 ? stream[at - 1] : null;
+    const older = at >= 0 && at < stream.length - 1 ? stream[at + 1] : null;
+    await this.translations.localize(lang, { NewsPost: [post, ...recent, newer, older], Category: categories });
     return {
       ...post,
-      recent: stream.filter((x) => x.id !== post.id).slice(0, 4),
+      recent,
       categories: categories.map(({ _count, ...c }) => ({ ...c, count: _count.posts })),
-      newer: at > 0 ? stream[at - 1] : null,
-      older: at >= 0 && at < stream.length - 1 ? stream[at + 1] : null,
+      newer,
+      older,
     };
   }
 
@@ -397,17 +420,19 @@ export class PublicController {
       }),
       this.prisma.campaign.count({ where }),
     ]);
+    await this.translations.localize(query.lang, { Campaign: campaigns });
     return { items: await withTotals(this.prisma, campaigns), total, page, pageSize };
   }
 
   @Get('campaigns/:slug')
-  async campaign(@Param('slug') slug: string) {
+  async campaign(@Param('slug') slug: string, @Query('lang') lang?: string) {
     // Ended campaigns stay viewable by direct link, but cannot receive new gifts (checked at checkout).
     const campaign = await this.prisma.campaign.findFirst({
       where: { AND: [{ slug }, publicContentWhere()] },
       include: { branch: branchSummary },
     });
     if (!campaign) throw new NotFoundException('Campaign not found');
+    await this.translations.localize(lang, { Campaign: campaign });
     const [withTotal] = await withTotals(this.prisma, [campaign]);
     const now = new Date();
     const active = (!campaign.startsAt || campaign.startsAt <= now) && (!campaign.endsAt || campaign.endsAt >= now);
@@ -418,43 +443,52 @@ export class PublicController {
 
   @Get('search')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  async search(@Query('q') qRaw?: string) {
+  async search(@Query('q') qRaw?: string, @Query('lang') lang?: string) {
     const q = (qRaw ?? '').trim().slice(0, 100);
     if (q.length < 2) return { query: q, sermons: [], news: [], events: [], ministries: [], branches: [] };
     const has = (field: string) => ({ [field]: { contains: q, mode: 'insensitive' as const } });
     const now = new Date();
     const published = publicContentWhere(now);
-    const speakerIds = await speakerIdsNamed(this.prisma, q);
+    const translated = (entity: string, ...paths: string[]) => this.translations.idsMatching(lang, entity, q, paths).then((ids) => ({ id: { in: ids } }));
+    const [speakerIds, inSermon, inNews, inEvent, inMinistry, inBranch] = await Promise.all([
+      speakerIdsNamed(this.prisma, q),
+      translated('Sermon', 'title', 'scripture', 'description'),
+      translated('NewsPost', 'title', 'excerpt', 'body'),
+      translated('Event', 'title', 'summary', 'location'),
+      translated('Ministry', 'name', 'summary', 'description'),
+      translated('Branch', 'name', 'city', 'region', 'description'),
+    ]);
     const [sermons, news, events, ministries, branches] = await Promise.all([
       this.prisma.sermon.findMany({
-        where: { AND: [published, { OR: [has('title'), has('scripture'), has('description'), { speakerId: { in: speakerIds } }] }] },
+        where: { AND: [published, { OR: [has('title'), has('scripture'), has('description'), { speakerId: { in: speakerIds } }, inSermon] }] },
         orderBy: { preachedOn: 'desc' },
         take: 8,
-        select: { slug: true, title: true, preachedOn: true, scripture: true, speaker: { select: { name: true } } },
+        select: { id: true, slug: true, title: true, preachedOn: true, scripture: true, speaker: { select: { id: true, name: true } } },
       }),
       this.prisma.newsPost.findMany({
-        where: { AND: [published, { OR: [has('title'), has('excerpt'), has('body')] }] },
+        where: { AND: [published, { OR: [has('title'), has('excerpt'), has('body'), inNews] }] },
         orderBy: { publishAt: { sort: 'desc', nulls: 'last' } },
         take: 8,
-        select: { slug: true, title: true, excerpt: true, publishAt: true },
+        select: { id: true, slug: true, title: true, excerpt: true, publishAt: true },
       }),
       this.prisma.event.findMany({
-        where: { AND: [published, { cancelled: false }, { OR: [has('title'), has('summary'), has('location')] }] },
+        where: { AND: [published, { cancelled: false }, { OR: [has('title'), has('summary'), has('location'), inEvent] }] },
         orderBy: { startsAt: 'desc' },
         take: 8,
-        select: { slug: true, title: true, startsAt: true, location: true },
+        select: { id: true, slug: true, title: true, startsAt: true, location: true },
       }),
       this.prisma.ministry.findMany({
-        where: { AND: [publicContentWhere(now, { branchRelation: false }), { OR: [has('name'), has('summary'), has('description')] }] },
+        where: { AND: [publicContentWhere(now, { branchRelation: false }), { OR: [has('name'), has('summary'), has('description'), inMinistry] }] },
         take: 8,
-        select: { slug: true, name: true, summary: true },
+        select: { id: true, slug: true, name: true, summary: true },
       }),
       this.prisma.branch.findMany({
-        where: { enabled: true, OR: [has('name'), has('city'), has('region'), has('description')] },
+        where: { enabled: true, OR: [has('name'), has('city'), has('region'), has('description'), inBranch] },
         take: 8,
-        select: { slug: true, name: true, city: true, region: true },
+        select: { id: true, slug: true, name: true, city: true, region: true },
       }),
     ]);
+    await this.translations.localize(lang, { Sermon: sermons, NewsPost: news, Event: events, Ministry: ministries, Branch: branches });
     return { query: q, sermons, news, events, ministries, branches };
   }
 }

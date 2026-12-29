@@ -723,3 +723,37 @@ model SessionAttendance {
 
   @@unique([sessionId, personId])
 }
+
+// ─── Translations ──────────────────────────────────────────────────────────
+
+/// Website content in another language. The record itself keeps the text as first written.
+model Translation {
+  id          String   @id @default(cuid())
+  /// Model name ("Sermon"), or "Setting".
+  entity      String
+  /// The record's id, or the settings group ("homepage").
+  entityId    String
+  /// en, am or om.
+  lang        String
+  /// Translated texts by path, encrypted (see ENCRYPTED_FIELDS in common/field-encryption.ts).
+  fields      Json
+  /// Fingerprint of the original each text was translated from, to notice later changes.
+  source      Json
+  /// Someone has checked it against the original. Only checked translations are shown on the website.
+  checked     Boolean  @default(false)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([entity, entityId, lang])
+  @@index([entity, lang, checked])
+}
+
+/// The language a record was written in, when staff have chosen one.
+model ContentLanguage {
+  entity   String
+  entityId String
+  lang     String
+
+  @@id([entity, entityId])
+}

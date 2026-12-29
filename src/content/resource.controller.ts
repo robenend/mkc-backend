@@ -70,7 +70,8 @@ const reviewSchema = z.object({
   note: z.string().trim().max(1000).optional(),
 });
 
-function needsPublish(cfg: ResourceConfig, record: Record<string, any> | null | undefined): boolean {
+/** Whether a record is on the website (or about to be), so only people with publishing rights may change it. */
+export function needsPublish(cfg: ResourceConfig, record: Record<string, any> | null | undefined): boolean {
   if (!record) return false;
   if (cfg.publishing === 'status') return PUBLISHED_STATES.includes(record.status);
   if (cfg.publishing === 'boolean') return record.published === true;
@@ -267,6 +268,8 @@ export function createResourceController(cfg: ResourceConfig): Type<unknown> {
         }
         throw e;
       }
+      const own = { where: { entity: cfg.entity, entityId: id } };
+      await Promise.all([this.prisma.translation.deleteMany(own), this.prisma.contentLanguage.deleteMany(own)]);
       await this.audit.log(user, 'delete', cfg.entity, id, {
         branchId: this.branchOf(existing),
         summary: existing.title ?? existing.name,

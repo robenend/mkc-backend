@@ -30,6 +30,8 @@ import { PublicController } from './public/public.controller';
 import { SettingsController } from './settings/settings.controller';
 import { SettingsService } from './settings/settings.service';
 import { ManageSubmissionsController, PublicSubmissionsController } from './submissions/submissions.controller';
+import { TranslationsController } from './translations/translations.controller';
+import { TranslationService } from './translations/translations.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
@@ -63,6 +65,7 @@ import { UsersController } from './users/users.controller';
     ClassesController,
     PeopleExtrasController,
     TelegramAccountController,
+    TranslationsController,
     ...RESOURCES.map(createResourceController),
   ],
   providers: [
@@ -73,6 +76,7 @@ import { UsersController } from './users/users.controller';
     TelegramService,
     ClassRemindersService,
     SettingsService,
+    TranslationService,
     GivingService,
     StorageService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
