@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Put, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, HttpCode, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { AuthGuard, CurrentUser } from '../auth/auth.guard';
@@ -10,6 +11,7 @@ import { SETTING_KEYS, SettingKey } from '../settings/settings';
 import { SettingsService } from '../settings/settings.service';
 import { leaves, mergeTexts, outdated, StoredTexts, TEXTS } from './texts';
 import { isLang, Lang } from './translations.service';
+import { BY_HAND, machineTranslate, MAX_TEXT, translators } from './translators';
 
 const saveSchema = z.object({
   texts: z.record(z.string().max(120), z.string().max(200_000)),
@@ -77,6 +79,8 @@ export class TranslationsController {
     ]);
     return {
       original,
+      services: translators(),
+      byHand: BY_HAND,
       texts: leaves(t.texts, t.record).map(({ path, text }) => ({ path, text })),
       translations: Object.fromEntries(rows.map((r) => {
         const stored = r as unknown as StoredTexts;
@@ -121,6 +125,23 @@ export class TranslationsController {
       summary: `${t.name} (${NAMES[lang]} translation, ${input.checked ? 'checked' : 'draft'})`,
     });
     return this.present(t);
+  }
+
+  /** A machine translation of one text, for staff to correct. Nothing is saved. */
+  @Post(':lang/suggest')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async suggest(@CurrentUser() user: AuthUser, @Param('path') path: string, @Param('id') id: string, @Param('lang') langParam: string, @Body() body: unknown) {
+    const lang = this.lang(langParam);
+    const t = await this.target(user, path, id, 'update');
+    const input = z.object({ path: z.string().max(120), service: z.string().max(20).optional() }).parse(body);
+    // Only the website texts of this record can be sent to the service.
+    const leaf = leaves(t.texts, t.record).find((l) => l.path === input.path);
+    if (!leaf || BY_HAND.includes(leaf.path)) throw new BadRequestException('This text has to be translated by a person.');
+    if (leaf.text.length > MAX_TEXT) throw new BadRequestException('This text is too long to translate automatically.');
+    const from = await this.originalLang(t);
+    if (from === lang) throw new BadRequestException('The original is already written in this language.');
+    return machineTranslate(leaf.text, from, lang, input.service);
   }
 
   @Delete(':lang')

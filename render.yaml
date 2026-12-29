@@ -28,3 +28,6 @@ services:
       - { key: S3_ACCESS_KEY_ID, sync: false }
       - { key: S3_SECRET_ACCESS_KEY, sync: false }
       - { key: S3_PUBLIC_URL, sync: false }
+      # Translate button (optional): keys from Addis AI and/or Google Cloud Translation
+      - { key: ADDIS_API_KEY, sync: false }
+      - { key: GOOGLE_TRANSLATE_API_KEY, sync: false }

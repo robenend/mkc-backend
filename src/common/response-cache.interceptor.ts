@@ -37,6 +37,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
     const path = req.path;
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if (/^\/api\/v1\/manage\/translations\/.+\/suggest$/.test(path)) return next.handle(); // saves nothing
       return next.handle().pipe(tap(() => this.clear()));
     }
 
