@@ -6,7 +6,7 @@ import { optText, optUrl, reqText } from '../common/validation';
 
 export const questionSchema = z
   .object({
-    id: z.string().min(1).max(40),
+    id: z.string().regex(/^[\w-]{1,40}$/),
     text: reqText(500),
     options: z.array(reqText(300)).min(2, 'Give at least two answers').max(6),
     answer: z.number().int().min(0),

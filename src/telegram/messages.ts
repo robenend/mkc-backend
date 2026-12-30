@@ -265,6 +265,7 @@ const T = {
   learnOpen: { en: 'Open my lessons', am: 'ትምህርቶቼን ክፈት', om: 'Barnoota koo bani' },
   studyAdded: { en: 'You’re in a new class', am: 'አዲስ ክፍል ውስጥ ገብተዋል', om: 'Kutaa haaraa keessa jirtu' },
   studyAddedLead: { en: 'Learn at your own pace, a little each week. Press the button to begin.', am: 'በየሳምንቱ ጥቂት በጥቂት፣ በራስዎ ፍጥነት ይማሩ። ለመጀመር ቁልፉን ይጫኑ።', om: 'Torban torbaniin xiqqoo xiqqoon, saffisa keessaniin baradhaa. Jalqabuuf qabduu tuqaa.' },
+  studyInvite: { en: 'Join this class', am: 'ይህን ክፍል ይቀላቀሉ', om: 'Kutaa kanatti makamaa' },
   studyStarts: { en: 'Starts', am: 'የሚጀምረው', om: 'Kan jalqabu' },
   studyWeek: { en: 'Week {n} is open', am: 'ሳምንት {n} ተከፍቷል', om: 'Torbaan {n} banameera' },
   studyWeekLead: { en: 'New lessons are ready for you.', am: 'አዳዲስ ትምህርቶች ተዘጋጅተውልዎታል።', om: 'Barnoonni haaraan isiniif qophaa’eera.' },
@@ -497,10 +498,13 @@ export function sessionReminder(ctx: Ctx, s: SessionInfo): string {
 
 /* --------------------------------------------------------------------------- self-paced classes */
 
-export function studyAdded(ctx: Ctx, c: { className: string; startsOn?: Date | null }): string {
+/** The answer to a shared class link. */
+export const studyInvite = (ctx: Ctx, c: { className: string; startsOn?: Date | null }) => studyAdded(ctx, c, 'studyInvite');
+
+export function studyAdded(ctx: Ctx, c: { className: string; startsOn?: Date | null }, title: 'studyAdded' | 'studyInvite' = 'studyAdded'): string {
   const later = c.startsOn && c.startsOn > (ctx.now ?? new Date()) ? c.startsOn : null;
   return card({
-    icon: '🌱', title: tr('studyAdded', ctx.lang), church: ctx.church, lang: ctx.lang,
+    icon: '🌱', title: tr(title, ctx.lang), church: ctx.church, lang: ctx.lang,
     facts: facts(classFact(c.className), later ? dateFact(later, ctx, tr('studyStarts', ctx.lang)) : null),
     footer: tr('studyAddedLead', ctx.lang),
   });

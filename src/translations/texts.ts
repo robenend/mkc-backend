@@ -4,6 +4,7 @@ import { lookupHash } from '../common/field-encryption';
 /**
  * The texts of each kind of record that can be shown in another language.
  *  - `*` stands for each item of a list: "focusAreas.*.title".
+ *  - `#` stands for each entry of an object kept by id: "items.#.title". It stays with its id when moved.
  *  - `!` marks facts (places, meeting times). When the original changes, visitors see the original until the
  *    translation is updated. Other texts keep the older translation, and staff see "needs updating".
  *
@@ -20,6 +21,11 @@ export const TEXTS: Record<string, readonly string[]> = {
   SermonCategory: ['name'],
   Category: ['name'],
   Branch: ['name', 'description', 'about', 'address!', 'city', 'region'],
+  // Self-paced classes, arranged by studyTexts() in study/study.service.ts.
+  StudyClass: [
+    'title', 'description', 'weeks.#.title', 'weeks.#.summary', 'items.#.title', 'items.#.passage!', 'items.#.body',
+    'questions.#.text!', 'questions.#.options.*', 'questions.#.explanation!',
+  ],
   // Settings are keyed "Setting:<group>".
   'Setting:organization': [
     'name', 'shortName', 'denomination', 'tagline', 'vision', 'mission', 'beliefs.*', 'origins', 'history', 'leadershipStructure',
@@ -51,7 +57,7 @@ export function leaves(entity: string, record: Json): Leaf[] {
     const strict = pattern.endsWith('!') || parts.includes('*');
     const walk = (node: any, i: number, path: string[]) => {
       if (node === null || typeof node !== 'object') return;
-      const keys = parts[i] === '*' ? (Array.isArray(node) ? node.map((_, n) => n) : []) : [parts[i]];
+      const keys = parts[i] === '*' ? (Array.isArray(node) ? node.map((_, n) => n) : []) : parts[i] === '#' ? Object.keys(node) : [parts[i]];
       for (const key of keys) {
         const at = [...path, String(key)];
         const value = node[key];

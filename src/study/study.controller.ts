@@ -11,6 +11,7 @@ import { optId, optText, optUrl, reqText, str } from '../common/validation';
 import { PrismaService } from '../prisma.service';
 import * as M from '../telegram/messages';
 import { TelegramService } from '../telegram/telegram.service';
+import { REACH, recipient, StudyService } from './study.service';
 import { notReady, openWeeks, outlineSchema, studentView } from './rules';
 
 const settingsSchema = z.object({
@@ -20,18 +21,19 @@ const settingsSchema = z.object({
   release: z.enum(['WEEKLY', 'ANYTIME']).optional(),
   startsOn: z.preprocess((v) => (v === '' ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a full date').nullable()).optional(),
   passPercent: z.coerce.number().int().min(1).max(100).optional(),
-  selfJoin: z.boolean().optional(),
+  access: z.enum(['INVITED', 'REGISTER', 'EVERYONE']).optional(),
   leaderId: optId(),
-  status: z.enum(['DRAFT', 'OPEN', 'CLOSED']).optional(),
+  status: z.enum(['DRAFT', 'OPEN', 'CLOSED', 'ARCHIVED']).optional(),
 });
 
 const issue = (path: string, message: string) => new BadRequestException({ statusCode: 400, message: 'Validation failed', issues: [{ path, message }] });
 
 /** Administrators manage every class; pastors and leaders the ones they lead. */
-const scope = (user: AuthUser): Prisma.StudyClassWhereInput => (canManageRequests(user) ? {} : { leaderId: user.id });
+export const studyScope = (user: AuthUser): Prisma.StudyClassWhereInput => (canManageRequests(user) ? {} : { leaderId: user.id });
 
 const INCLUDE = {
   leader: { select: { id: true, name: true } },
+  groups: { select: { group: { select: { id: true, name: true } } } },
   weeks: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
 } satisfies Prisma.StudyClassInclude;
 
@@ -43,10 +45,11 @@ export class StudyController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly telegram: TelegramService,
+    private readonly study: StudyService,
   ) {}
 
   private async find(user: AuthUser, id: string) {
-    const c = await this.prisma.studyClass.findFirst({ where: { AND: [{ id }, scope(user)] }, include: INCLUDE });
+    const c = await this.prisma.studyClass.findFirst({ where: { AND: [{ id }, studyScope(user)] }, include: INCLUDE });
     if (!c) throw new NotFoundException();
     return c;
   }
@@ -56,10 +59,10 @@ export class StudyController {
     assertCan(user, 'classes', 'read');
     const status = str(query.status);
     const items = await this.prisma.studyClass.findMany({
-      where: { AND: [scope(user), status && ['DRAFT', 'OPEN', 'CLOSED'].includes(status) ? { status: status as 'DRAFT' } : {}] },
+      where: { AND: [studyScope(user), status && ['DRAFT', 'OPEN', 'CLOSED', 'ARCHIVED'].includes(status) ? { status: status as 'DRAFT' } : { status: { not: 'ARCHIVED' } }] },
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true, title: true, status: true, release: true, startsOn: true, imageUrl: true, leader: { select: { id: true, name: true } },
+        id: true, title: true, status: true, release: true, access: true, startsOn: true, imageUrl: true, leader: { select: { id: true, name: true } },
         _count: { select: { weeks: true } }, members: { where: { status: { not: 'DROPPED' } }, select: { status: true } },
       },
     });
@@ -77,7 +80,8 @@ export class StudyController {
     const members = await this.prisma.studyMember.findMany({
       where: { classId: id },
       include: {
-        person: { select: { id: true, fullName: true, phone: true, telegramPhone: true, telegramChatId: true } },
+        person: { select: { id: true, fullName: true, phone: true, telegramChatId: true } },
+        guest: { select: { name: true, stopped: true } },
         progress: { select: { itemId: true, doneAt: true, bestScore: true, attempts: true } },
       },
     });
@@ -85,18 +89,20 @@ export class StudyController {
     const open = openWeeks(c, now);
     return {
       ...c,
+      groups: c.groups.map((g) => g.group),
       openWeeks: open,
       members: sortByField(
-        members.map(({ person: { telegramChatId, ...person }, progress, ...m }) => {
+        members.map(({ person, guest, progress, ...m }) => {
           const v = studentView(c, new Set(progress.filter((p) => p.doneAt).map((p) => p.itemId)), now);
-          return { ...m, fullName: person.fullName, person: { ...person, telegram: !!telegramChatId }, percent: v.percent, finished: v.finished, total: v.total, nextId: v.nextId, progress };
+          return { ...m, name: person?.fullName ?? guest?.name ?? '', phone: person?.phone ?? null, telegram: person ? !!person.telegramChatId : !guest?.stopped, percent: v.percent, finished: v.finished, total: v.total, nextId: v.nextId, progress };
         }),
-        'fullName',
+        'name',
         'asc',
       ),
       canManage: canManageRequests(user),
       telegramEnabled: this.telegram.enabled,
       appReady: !!this.telegram.learnUrl,
+      shareUrl: this.telegram.classLink(c.id),
     };
   }
 
@@ -135,7 +141,7 @@ export class StudyController {
     await this.audit.log(user, 'update', 'StudyClass', id, { summary: `${next.title}${next.status !== c.status ? ` (${next.status.toLowerCase()})` : ''}` });
     // Students added while it was a draft hear about it when it opens.
     let sent = 0;
-    if (c.status === 'DRAFT' && next.status === 'OPEN') sent = await this.announce(id);
+    if (c.status === 'DRAFT' && next.status === 'OPEN') sent = await this.study.announce(id);
     return { ...(await this.get(user, id)), sent };
   }
 
@@ -185,33 +191,18 @@ export class StudyController {
   async remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     assertCan(user, 'classes', 'delete');
     const c = await this.find(user, id);
-    await this.prisma.studyClass.delete({ where: { id } });
+    const own = { where: { entity: 'StudyClass', entityId: id } };
+    await this.prisma.$transaction([this.prisma.studyClass.delete({ where: { id } }), this.prisma.translation.deleteMany(own), this.prisma.contentLanguage.deleteMany(own)]);
     await this.audit.log(user, 'delete', 'StudyClass', id, { summary: c.title });
     return { ok: true };
   }
 
   /* -------------------------------------------------------------- students */
 
-  /** Tells students (all, or one) that they are in an open class, with the button that opens it. */
-  private async announce(classId: string, memberId?: string): Promise<number> {
-    const c = await this.prisma.studyClass.findUnique({ where: { id: classId }, include: { weeks: { orderBy: { position: 'asc' }, include: { items: { select: { id: true } } } } } });
-    if (!c || c.status !== 'OPEN') return 0;
-    const members = await this.prisma.studyMember.findMany({
-      where: { classId, status: 'ENROLLED', person: { telegramChatId: { not: null } }, ...(memberId ? { id: memberId } : {}) },
-      select: { id: true, person: { select: { telegramChatId: true, language: true } } },
-    });
-    await this.prisma.studyMember.updateMany({ where: { id: { in: members.map((m) => m.id) } }, data: { notifiedWeek: openWeeks(c, new Date()), remindedAt: new Date() } });
-    return this.telegram.sendLocalized(
-      members.map((m) => ({ chatId: m.person.telegramChatId!, language: m.person.language })),
-      (ctx) => M.studyAdded(ctx, { className: c.title, startsOn: c.startsOn }),
-      (lang) => this.telegram.learnButton(lang),
-    );
-  }
-
   private async findMember(user: AuthUser, id: string, memberId: string) {
     assertCan(user, 'classes', 'update');
     const c = await this.find(user, id);
-    const m = await this.prisma.studyMember.findFirst({ where: { id: memberId, classId: id }, include: { person: { select: { telegramChatId: true, language: true, fullName: true } } } });
+    const m = await this.prisma.studyMember.findFirst({ where: { id: memberId, classId: id }, include: REACH });
     if (!m) throw new NotFoundException();
     return { c, m };
   }
@@ -228,8 +219,33 @@ export class StudyController {
       update: { status: 'ENROLLED', completedAt: null },
     });
     await this.audit.log(user, 'update', 'StudyClass', id, { summary: `Added a student to ${c.title}` });
-    const sent = await this.announce(id, m.id);
+    const sent = await this.study.announce(id, [m.id]);
     return { ...(await this.get(user, id)), sent };
+  }
+
+  /** Invites a whole group: its people now, and whoever is added to it later. */
+  @Post(':id/groups')
+  @HttpCode(200)
+  async inviteGroup(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    assertCan(user, 'classes', 'update');
+    const c = await this.find(user, id);
+    if (c.status !== 'DRAFT' && c.status !== 'OPEN') throw new BadRequestException('Open the class again before inviting a group.');
+    const { groupId } = z.object({ groupId: z.string().min(1).max(40) }).parse(body);
+    const group = await this.prisma.peopleGroup.findUnique({ where: { id: groupId } });
+    if (!group) throw new NotFoundException();
+    await this.prisma.studyClassGroup.upsert({ where: { classId_groupId: { classId: id, groupId } }, create: { classId: id, groupId }, update: {} });
+    const result = await this.study.enrolGroups({ classId: id, groupId });
+    await this.audit.log(user, 'update', 'StudyClass', id, { summary: `${c.title}: invited ${group.name} (+${result.added})` });
+    return { ...(await this.get(user, id)), ...result };
+  }
+
+  /** New people in the group no longer join. Those already in the class stay. */
+  @Delete(':id/groups/:groupId')
+  async uninviteGroup(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('groupId') groupId: string) {
+    assertCan(user, 'classes', 'update');
+    await this.find(user, id);
+    await this.prisma.studyClassGroup.deleteMany({ where: { classId: id, groupId } });
+    return this.get(user, id);
   }
 
   @Patch(':id/members/:memberId')
@@ -244,6 +260,7 @@ export class StudyController {
   @HttpCode(200)
   async link(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('memberId') memberId: string) {
     const { m } = await this.findMember(user, id, memberId);
+    if (!m.personId) throw new BadRequestException('This student is already on Telegram.');
     return { url: await this.telegram.linkFor('person', m.personId), enabled: this.telegram.enabled };
   }
 
@@ -255,8 +272,10 @@ export class StudyController {
     const { c, m } = await this.findMember(user, id, memberId);
     if (c.status !== 'OPEN' || m.status !== 'ENROLLED') throw new BadRequestException('Reminders are only for students in an open class.');
     if (!this.telegram.enabled) throw new BadRequestException('The church Telegram bot is not set up yet.');
-    if (!m.person.telegramChatId) throw new BadRequestException('This person has not connected Telegram yet.');
-    const sent = await this.telegram.sendLocalized([{ chatId: m.person.telegramChatId, language: m.person.language }], (ctx) => M.studyNudge(ctx, { className: c.title }), (lang) => this.telegram.learnButton(lang));
+    const to = recipient(m);
+    if (!to) throw new BadRequestException('This person has not connected Telegram yet.');
+    const version = await this.study.versions(c);
+    const sent = await this.telegram.sendLocalized([to], (ctx) => M.studyNudge(ctx, { className: version(ctx.lang).title }), (lang) => this.telegram.learnButton(lang, id));
     if (!sent) throw new BadRequestException('Telegram did not deliver the message. Try again, or send this person a new Telegram link if they blocked the bot.');
     await this.prisma.studyMember.update({ where: { id: memberId }, data: { remindedAt: new Date() } });
     return this.get(user, id);

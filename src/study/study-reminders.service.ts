@@ -3,6 +3,7 @@ import { CHURCH_TIME_ZONE } from '../common/time';
 import { PrismaService } from '../prisma.service';
 import { studyNudge, studyWeek } from '../telegram/messages';
 import { TelegramService } from '../telegram/telegram.service';
+import { REACH, recipient, StudyService } from './study.service';
 import { openWeeks, studentView } from './rules';
 
 const DAY = 86400_000;
@@ -40,6 +41,7 @@ export class StudyRemindersService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly telegram: TelegramService,
+    private readonly study: StudyService,
   ) {}
 
   onModuleInit() {
@@ -62,23 +64,27 @@ export class StudyRemindersService implements OnModuleInit, OnModuleDestroy {
         include: {
           weeks: { orderBy: { position: 'asc' }, select: { id: true, title: true, items: { orderBy: { position: 'asc' }, select: { id: true } } } },
           members: {
-            where: { status: 'ENROLLED', person: { telegramChatId: { not: null } } },
-            include: { person: { select: { telegramChatId: true, language: true } }, progress: { where: { doneAt: { not: null } }, select: { itemId: true } } },
+            where: { status: 'ENROLLED' },
+            include: { ...REACH, progress: { where: { doneAt: { not: null } }, select: { itemId: true } } },
           },
         },
       });
       for (const c of classes) {
         const open = openWeeks(c, now);
-        for (const m of c.members) {
+        const { members, ...content } = c;
+        const version = await this.study.versions(content);
+        for (const m of members) {
+          const to = recipient(m);
+          if (!to) continue;
           const kind = dueMessage(m, open, !!studentView(c, new Set(m.progress.map((p) => p.itemId)), now).nextId, c.release, now);
           if (!kind) continue;
           // Marked first and only if nobody else just did, so a restart or a second server never sends it twice.
           const claimed = await this.prisma.studyMember.updateMany({ where: { id: m.id, notifiedWeek: m.notifiedWeek, remindedAt: m.remindedAt }, data: { remindedAt: now, notifiedWeek: Math.max(open, m.notifiedWeek) } });
           if (!claimed.count) continue;
           await this.telegram.sendLocalized(
-            [{ chatId: m.person.telegramChatId!, language: m.person.language }],
-            (ctx) => (kind === 'week' ? studyWeek(ctx, { className: c.title, n: open, title: c.weeks[open - 1].title }) : studyNudge(ctx, { className: c.title })),
-            (lang) => this.telegram.learnButton(lang),
+            [to],
+            (ctx) => (kind === 'week' ? studyWeek(ctx, { className: version(ctx.lang).title, n: open, title: version(ctx.lang).weeks[open - 1].title }) : studyNudge(ctx, { className: version(ctx.lang).title })),
+            (lang) => this.telegram.learnButton(lang, c.id),
           );
         }
       }

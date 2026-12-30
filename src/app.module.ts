@@ -24,6 +24,8 @@ import { PeopleExtrasController } from './classes/people.controller';
 import { ClassRemindersService } from './classes/reminders.service';
 import { LearnController, StudentGuard } from './study/learn.controller';
 import { StudyRemindersService } from './study/study-reminders.service';
+import { GroupsController } from './study/groups.controller';
+import { StudyService } from './study/study.service';
 import { StudyController } from './study/study.controller';
 import { TelegramAccountController, TelegramWebhookController } from './telegram/telegram.controller';
 import { TelegramService } from './telegram/telegram.service';
@@ -70,6 +72,7 @@ import { UsersController } from './users/users.controller';
     ClassesController,
     PeopleExtrasController,
     StudyController,
+    GroupsController,
     LearnController,
     TelegramAccountController,
     TranslationsController,
@@ -84,6 +87,7 @@ import { UsersController } from './users/users.controller';
     TelegramService,
     ClassRemindersService,
     StudyRemindersService,
+    StudyService,
     StudentGuard,
     SettingsService,
     TranslationService,

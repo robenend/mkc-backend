@@ -60,12 +60,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
   /** Address of the lessons Mini App, or null: Telegram only opens https addresses. */
   get learnUrl(): string | null {
-    return config.publicSiteUrl.startsWith('https://') ? `${config.publicSiteUrl}/learn.html` : null;
+    return config.publicSiteUrl.startsWith('https://') ? `${config.publicSiteUrl}/learn` : null;
   }
 
-  /** Button that opens the lessons inside Telegram. */
-  learnButton(lang: Lang): Markup | undefined {
-    return this.learnUrl ? { keyboard: [[{ text: `📚 ${M.tr('learnOpen', lang)}`, web_app: { url: this.learnUrl } }]] } : undefined;
+  /** Button that opens the lessons inside Telegram, at one class when given. */
+  learnButton(lang: Lang, classId?: string): Markup | undefined {
+    return this.learnUrl ? { keyboard: [[{ text: `📚 ${M.tr('learnOpen', lang)}`, web_app: { url: `${this.learnUrl}${classId ? `/${classId}` : ''}` } }]] } : undefined;
+  }
+
+  /** A link to share: it opens the bot, which answers with the class. */
+  classLink(classId: string): string | null {
+    return this.enabled && this.username ? `https://t.me/${this.username}?start=c_${classId}` : null;
   }
 
   async onModuleInit() {
@@ -232,7 +237,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const command = rawCommand.toLowerCase().replace(/@\w+$/, '');
     const tgLang = M.fromTelegramLanguage(msg.from?.language_code);
 
-    if (command === '/start' && payload) {
+    if (command === '/start') await this.prisma.studyGuest.updateMany({ where: { telegramId: chatId, stopped: true }, data: { stopped: false } });
+    if (command === '/start' && payload && !payload.startsWith('c_')) {
       const user = await this.prisma.user.findUnique({ where: { telegramLinkCode: payload } });
       const person = user ? null : await this.prisma.person.findUnique({ where: { telegramLinkCode: payload } });
       const owner = user ?? person;
@@ -240,6 +246,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         const ctx = await this.ctxFor(null, tgLang);
         return this.send(chatId, M.linkExpired(ctx));
       }
+      if (person) await this.adoptGuest(chatId, person.id);
       const c = await this.context();
       // Someone who has not chosen a language yet gets the one their Telegram app uses.
       const language = owner.language ?? (tgLang && c.offered.includes(tgLang) ? tgLang : null);
@@ -262,14 +269,19 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const owner = await this.ownerOf(chatId);
     const ctx = await this.ctxFor(owner.language, tgLang);
 
+    if (command === '/start' && payload) {
+      const c = await this.prisma.studyClass.findFirst({ where: { id: payload.slice(2), status: 'OPEN', access: { in: owner.person ? ['REGISTER', 'EVERYONE'] : ['EVERYONE'] } }, select: { id: true, title: true, startsOn: true } });
+      if (c) return this.send(chatId, M.studyInvite(ctx, { className: c.title, startsOn: c.startsOn }), this.learnButton(ctx.lang, c.id));
+    }
     if (command === '/stop') {
-      const [u, p] = await Promise.all([
+      const [g, u, p] = await Promise.all([
+        this.prisma.studyGuest.updateMany({ where: { telegramId: chatId }, data: { stopped: true } }),
         this.prisma.user.updateMany({ where: { telegramChatId: chatId }, data: { telegramChatId: null } }),
         this.prisma.person.updateMany({ where: { telegramChatId: chatId }, data: { telegramChatId: null } }),
       ]);
-      return this.send(chatId, u.count + p.count ? M.stopped(ctx) : M.notConnected(ctx));
+      return this.send(chatId, g.count + u.count + p.count ? M.stopped(ctx) : M.notConnected(ctx));
     }
-    if (command === '/learn' && owner.person) return this.send(chatId, M.learnMenu(ctx, !!this.learnUrl), this.learnButton(ctx.lang));
+    if (command === '/learn' && (owner.person || (await this.prisma.studyClass.count({ where: { status: 'OPEN', access: 'EVERYONE' } })))) return this.send(chatId, M.learnMenu(ctx, !!this.learnUrl), this.learnButton(ctx.lang));
     if (command === '/language' || command === '/lang') {
       if (!owner.name) return this.sendHelp(chatId, ctx, null);
       return this.send(chatId, M.languagePrompt(ctx, ctx.offered), ctx.offered.length > 1 ? { keyboard: this.languageKeyboard(ctx.offered, ctx.lang) } : undefined);
@@ -301,6 +313,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const language = person.language ?? (tgLang && ctx.offered.includes(tgLang) ? tgLang : null);
     await this.prisma.person.updateMany({ where: { telegramChatId: chatId, id: { not: person.id } }, data: { telegramChatId: null } });
     await this.prisma.person.update({ where: { id: person.id }, data: { telegramChatId: chatId, telegramLinkCode: null, consentContact: true, ...(person.language ? {} : { language }) } });
+    await this.adoptGuest(chatId, person.id);
     const own = await this.ctxFor(language, tgLang);
     await this.send(chatId, M.phoneThanks(own), { sharePhone: false });
     const many = own.offered.length > 1;
@@ -308,10 +321,25 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     await this.offerLessons(person.id, chatId, own);
   }
 
+  /** Someone who took classes as a guest is now known: their classes and progress move to their record. */
+  private async adoptGuest(telegramId: string, personId: string) {
+    const guest = await this.prisma.studyGuest.findUnique({ where: { telegramId }, include: { members: { include: { progress: true } } } });
+    if (!guest) return;
+    for (const m of guest.members) {
+      const own = await this.prisma.studyMember.findUnique({ where: { classId_personId: { classId: m.classId, personId } }, include: { progress: { select: { itemId: true } } } });
+      if (!own) await this.prisma.studyMember.update({ where: { id: m.id }, data: { personId, guestId: null } });
+      else {
+        const have = new Set(own.progress.map((p) => p.itemId));
+        await this.prisma.studyProgress.updateMany({ where: { id: { in: m.progress.filter((p) => !have.has(p.itemId)).map((p) => p.id) } }, data: { memberId: own.id } });
+      }
+    }
+    await this.prisma.studyGuest.delete({ where: { id: guest.id } });
+  }
+
   /** After connecting: the lessons button, for someone already placed in a self-paced class. */
   private async offerLessons(personId: string, chatId: string, ctx: Ctx) {
-    const m = await this.prisma.studyMember.findFirst({ where: { personId, status: 'ENROLLED', class: { status: 'OPEN' } }, select: { class: { select: { title: true, startsOn: true } } }, orderBy: { joinedAt: 'desc' } });
-    if (m) await this.send(chatId, M.studyAdded(ctx, { className: m.class.title, startsOn: m.class.startsOn }), this.learnButton(ctx.lang));
+    const m = await this.prisma.studyMember.findFirst({ where: { personId, status: 'ENROLLED', class: { status: 'OPEN' } }, select: { class: { select: { id: true, title: true, startsOn: true } } }, orderBy: { joinedAt: 'desc' } });
+    if (m) await this.send(chatId, M.studyAdded(ctx, { className: m.class.title, startsOn: m.class.startsOn }), this.learnButton(ctx.lang, m.class.id));
   }
 
   /** A language button was pressed: save the choice for whoever owns the chat, and confirm. */
@@ -384,6 +412,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       if (/blocked|deactivated|chat not found/i.test(msg)) {
         await this.prisma.user.updateMany({ where: { telegramChatId: chatId }, data: { telegramChatId: null } });
         await this.prisma.person.updateMany({ where: { telegramChatId: chatId }, data: { telegramChatId: null } });
+        await this.prisma.studyGuest.updateMany({ where: { telegramId: chatId }, data: { stopped: true } });
       }
       this.log.warn(`Send failed: ${msg}`);
       return false;

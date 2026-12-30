@@ -161,6 +161,7 @@ describe('bot conversation', () => {
         updateMany: jest.fn(async () => ({ count: 0 })),
         findMany: jest.fn(async () => opts.register ?? []),
       },
+      studyGuest: { findUnique: jest.fn(async () => null), updateMany: jest.fn(async () => ({ count: 0 })) },
       studyMember: { findFirst: jest.fn(async () => opts.study ?? null) },
     };
     const settings: any = { all: jest.fn(async () => ({ organization: { name: 'Bole MKC' }, localization: opts.localization ?? { defaultLanguage: 'en', languages: ['en', 'am', 'om'] } })) };

@@ -554,6 +554,7 @@ model Person {
   classes          ClassMember[]
   attendance       SessionAttendance[]
   studies          StudyMember[]
+  groups           GroupMember[]
   applications     Application[]
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
@@ -734,6 +735,18 @@ enum StudyStatus {
   DRAFT
   OPEN
   CLOSED
+  /// Put away: students no longer see it, leaders find it under Archived.
+  ARCHIVED
+}
+
+/// Who can take a self-paced class.
+enum StudyAccess {
+  /// Only people a leader adds, one by one or by group.
+  INVITED
+  /// Anyone in the people register can also join.
+  REGISTER
+  /// Anyone on Telegram, also without being in the register.
+  EVERYONE
 }
 
 enum StudyRelease {
@@ -745,25 +758,25 @@ enum StudyRelease {
 
 /// A class people take by themselves in Telegram: weeks of lessons and quizzes, done in order.
 model StudyClass {
-  id          String        @id @default(cuid())
+  id          String            @id @default(cuid())
   title       String
   description String?
   imageUrl    String?
-  status      StudyStatus   @default(DRAFT)
-  release     StudyRelease  @default(WEEKLY)
+  status      StudyStatus       @default(DRAFT)
+  release     StudyRelease      @default(WEEKLY)
   startsOn    DateTime?
   /// Percentage of right answers that passes a quiz.
-  passPercent Int           @default(70)
-  /// People connected to the bot may join by themselves.
-  selfJoin    Boolean       @default(false)
-  leader      User?         @relation(fields: [leaderId], references: [id], onDelete: SetNull)
+  passPercent Int               @default(70)
+  access      StudyAccess       @default(INVITED)
+  leader      User?             @relation(fields: [leaderId], references: [id], onDelete: SetNull)
   leaderId    String?
   /// When the weeks and lessons were last saved, so two editors cannot overwrite each other.
-  outlineAt   DateTime      @default(now())
+  outlineAt   DateTime          @default(now())
   weeks       StudyWeek[]
   members     StudyMember[]
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  groups      StudyClassGroup[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
 
   @@index([leaderId])
 }
@@ -808,8 +821,11 @@ model StudyMember {
   id           String           @id @default(cuid())
   class        StudyClass       @relation(fields: [classId], references: [id], onDelete: Cascade)
   classId      String
-  person       Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
-  personId     String
+  /// Either someone in the register, or a guest known only by their Telegram.
+  person       Person?          @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId     String?
+  guest        StudyGuest?      @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guestId      String?
   status       EnrollmentStatus @default(ENROLLED)
   joinedAt     DateTime         @default(now())
   completedAt  DateTime?
@@ -820,7 +836,54 @@ model StudyMember {
   progress     StudyProgress[]
 
   @@unique([classId, personId])
+  @@unique([classId, guestId])
   @@index([personId])
+}
+
+/// Someone taking a class that is open to everyone, who is not connected to the people register.
+model StudyGuest {
+  id         String        @id @default(cuid())
+  telegramId String        @unique
+  /// Their name on Telegram, encrypted.
+  name       String
+  language   String?
+  /// They sent /stop, or blocked the bot.
+  stopped    Boolean       @default(false)
+  members    StudyMember[]
+  createdAt  DateTime      @default(now())
+}
+
+/// A named set of people, e.g. "Youth", to invite together.
+model PeopleGroup {
+  id          String            @id @default(cuid())
+  name        String            @unique
+  description String?
+  members     GroupMember[]
+  classes     StudyClassGroup[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model GroupMember {
+  group    PeopleGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupId  String
+  person   Person      @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId String
+  addedAt  DateTime    @default(now())
+
+  @@id([groupId, personId])
+  @@index([personId])
+}
+
+/// A group invited to a self-paced class. People added to the group later join the class too.
+model StudyClassGroup {
+  class   StudyClass  @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId String
+  group   PeopleGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupId String
+
+  @@id([classId, groupId])
+  @@index([groupId])
 }
 
 model StudyProgress {

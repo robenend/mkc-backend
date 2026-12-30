@@ -8,6 +8,8 @@ import { needsPublish } from '../content/resource.controller';
 import { RESOURCES } from '../content/resources';
 import { PrismaService } from '../prisma.service';
 import { SETTING_KEYS, SettingKey } from '../settings/settings';
+import { studyScope } from '../study/study.controller';
+import { studyTexts } from '../study/study.service';
 import { SettingsService } from '../settings/settings.service';
 import { leaves, mergeTexts, outdated, StoredTexts, TEXTS } from './texts';
 import { isLang, Lang } from './translations.service';
@@ -42,6 +44,16 @@ export class TranslationsController {
       if (!SETTING_KEYS.includes(id as SettingKey) || !TEXTS[texts]) throw new NotFoundException();
       const record = (await this.settings.all())[id as SettingKey];
       return { entity: 'Setting', entityId: id, texts, record, resource: 'settings', live: false, branchId: null, name: id };
+    }
+    if (path === 'study') {
+      assertCan(user, 'classes', action);
+      const c = await this.prisma.studyClass.findFirst({
+        where: { AND: [{ id }, studyScope(user)] },
+        include: { weeks: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } } },
+      });
+      if (!c) throw new NotFoundException();
+      // Leaders run their own classes, so they also decide when a translation is shown.
+      return { entity: 'StudyClass', entityId: id, texts: 'StudyClass', record: studyTexts(c), resource: 'classes', live: false, branchId: null, name: c.title };
     }
     const cfg = RESOURCES.find((r) => r.path === path);
     if (!cfg || !TEXTS[cfg.entity]) throw new NotFoundException();

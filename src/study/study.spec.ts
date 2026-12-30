@@ -1,7 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { matchTelegramPhone } from '../common/phone';
-import { telegramUserId } from './init-data';
+import { telegramUser } from './init-data';
 import { grade, notReady, openWeeks, outlineSchema, Outline, studentView, weekOpensAt } from './rules';
+import { mergeTexts } from '../translations/texts';
+import { studyTexts, translateStudy } from './study.service';
 import { dueMessage, isDaytime } from './study-reminders.service';
 
 const TOKEN = '123:test';
@@ -14,16 +16,16 @@ function signed(over: Record<string, string> = {}, token = TOKEN) {
 }
 
 describe('Mini App sign-in', () => {
-  it('accepts data signed with the bot token', () => expect(telegramUserId(signed().toString(), TOKEN, NOW)).toBe('987654321'));
+  it('accepts data signed with the bot token', () => expect(telegramUser(signed().toString(), TOKEN, NOW)).toEqual({ id: '987654321', name: 'ሳራ', language: null }));
   it('rejects a changed user, another token, no token and no hash', () => {
     const forged = signed();
     forged.set('user', JSON.stringify({ id: 1 }));
-    expect(telegramUserId(forged.toString(), TOKEN, NOW)).toBeNull();
-    expect(telegramUserId(signed({}, 'other').toString(), TOKEN, NOW)).toBeNull();
-    expect(telegramUserId(signed({}, '').toString(), '', NOW)).toBeNull();
-    expect(telegramUserId('user=%7B%22id%22%3A1%7D', TOKEN, NOW)).toBeNull();
+    expect(telegramUser(forged.toString(), TOKEN, NOW)).toBeNull();
+    expect(telegramUser(signed({}, 'other').toString(), TOKEN, NOW)).toBeNull();
+    expect(telegramUser(signed({}, '').toString(), '', NOW)).toBeNull();
+    expect(telegramUser('user=%7B%22id%22%3A1%7D', TOKEN, NOW)).toBeNull();
   });
-  it('rejects old data', () => expect(telegramUserId(signed({ auth_date: String(NOW / 1000 - 90_000) }).toString(), TOKEN, NOW)).toBeNull());
+  it('rejects old data', () => expect(telegramUser(signed({ auth_date: String(NOW / 1000 - 90_000) }).toString(), TOKEN, NOW)).toBeNull());
 });
 
 describe('weeks and order', () => {
@@ -66,6 +68,37 @@ describe('quizzes', () => {
     expect(notReady([{ title: 'w', items: [] }])).toMatch(/at least one lesson/);
     expect(notReady([{ title: 'w', items: [{ kind: 'QUIZ', title: 'Check', questions: [] }] }])).toMatch(/Check/);
     expect(notReady([{ title: 'w', items: [{ kind: 'LESSON', title: 'L', questions: [] }] }])).toBeNull();
+  });
+});
+
+describe('translated classes', () => {
+  const make = () => ({ id: 'c', title: 'ማርቆስ', description: null, weeks: [{ id: 'w1', title: 'መጀመሪያ', summary: null, items: [
+    { id: 'l1', title: 'ትምህርት', passage: 'ማርቆስ 1', body: 'ጽሑፍ', questions: [] },
+    { id: 'z1', title: 'ፈተና', passage: null, body: null, questions: [{ id: 'q1', text: 'ማን?', options: ['ሀ', 'ለ'], answer: 1, explanation: null }] },
+  ] }] });
+  const fields = { title: 'Mark', 'items.l1.body': 'Text', 'items.l1.passage': 'Mark 1', 'questions.z1_q1.text': 'Who?', 'questions.z1_q1.options.0': 'A', 'questions.z1_q1.options.1': 'B' };
+  const stored = mergeTexts('StudyClass', studyTexts(make()), fields, null, true);
+  it('puts the texts in place and keeps the right answer', () => {
+    const c: any = make();
+    translateStudy(c, stored);
+    expect(c.title).toBe('Mark');
+    expect(c.weeks[0].title).toBe('መጀመሪያ');
+    expect(c.weeks[0].items[0]).toMatchObject({ body: 'Text', passage: 'Mark 1' });
+    expect(c.weeks[0].items[1].questions[0]).toMatchObject({ text: 'Who?', options: ['A', 'B'], answer: 1 });
+  });
+  it('shows the original of an answer that was changed or moved, but keeps prose', () => {
+    const c: any = make();
+    c.weeks[0].items[1].questions[0].options = ['ለ', 'ሀ'];
+    c.weeks[0].items[0].body = 'ጽሑፍ።';
+    c.weeks[0].items.reverse();
+    translateStudy(c, stored);
+    expect(c.weeks[0].items[0].questions[0].options).toEqual(['ለ', 'ሀ']);
+    expect(c.weeks[0].items[1].body).toBe('Text');
+  });
+  it('works on a part of a class without adding to it', () => {
+    const c: any = { id: 'c', title: 'ማርቆስ' };
+    translateStudy(c, stored);
+    expect(c).toEqual({ id: 'c', title: 'Mark' });
   });
 });
 

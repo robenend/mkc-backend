@@ -28,6 +28,7 @@ export const ENCRYPTED_FIELDS: Record<string, readonly string[]> = {
   // These repeat names and amounts from the records above.
   AuditLog: ['summary', 'changes'],
   Notification: ['title', 'body'],
+  StudyGuest: ['name'],
   // Repeats staff details from the records above.
   Translation: ['fields'],
 };
