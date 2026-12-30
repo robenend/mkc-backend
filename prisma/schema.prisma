@@ -54,6 +54,7 @@ model User {
   person               Person?
   classesTaught        ChurchClass[]  @relation("ClassTeacher")
   classesAssisting     ChurchClass[]  @relation("ClassAssistant")
+  studyClasses         StudyClass[]
   applicationsReviewed Application[]  @relation("ApplicationReviewer")
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
@@ -526,6 +527,8 @@ model Person {
   /// ISO date-time text, encrypted.
   birthDate        String?
   phone            String?
+  /// The number their Telegram account uses, when it is not `phone`.
+  telegramPhone    String?
   email            String?
   area             String?
   address          String?
@@ -550,6 +553,7 @@ model Person {
   userId           String?             @unique
   classes          ClassMember[]
   attendance       SessionAttendance[]
+  studies          StudyMember[]
   applications     Application[]
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
@@ -611,19 +615,19 @@ model ApplicationDocument {
 
 /// What is taught, e.g. "New believers", "Baptism class", "Marriage preparation".
 model Course {
-  id           String        @id @default(cuid())
-  name         String
-  slug         String        @unique
-  description  String?
+  id            String        @id @default(cuid())
+  name          String
+  slug          String        @unique
+  description   String?
   /// Planned number of sessions, and how many a person must attend to complete it.
-  sessionCount Int?
-  passCount    Int?
+  sessionCount  Int?
+  passCount     Int?
   /// Class messages give the Ethiopian date (international one in brackets) and the Ethiopian 12-hour clock.
-  ethiopianTime Boolean      @default(false)
-  active       Boolean       @default(true)
-  classes      ChurchClass[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  ethiopianTime Boolean       @default(false)
+  active        Boolean       @default(true)
+  classes       ChurchClass[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 }
 
 enum ClassStatus {
@@ -722,6 +726,116 @@ model SessionAttendance {
   updatedAt DateTime         @updatedAt
 
   @@unique([sessionId, personId])
+}
+
+// ─── Self-paced classes (Telegram Mini App) ────────────────────────────────
+
+enum StudyStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+enum StudyRelease {
+  /// Week 1 opens on `startsOn`, then one more week every seven days.
+  WEEKLY
+  /// Every week can be opened as soon as the one before it is finished.
+  ANYTIME
+}
+
+/// A class people take by themselves in Telegram: weeks of lessons and quizzes, done in order.
+model StudyClass {
+  id          String        @id @default(cuid())
+  title       String
+  description String?
+  imageUrl    String?
+  status      StudyStatus   @default(DRAFT)
+  release     StudyRelease  @default(WEEKLY)
+  startsOn    DateTime?
+  /// Percentage of right answers that passes a quiz.
+  passPercent Int           @default(70)
+  /// People connected to the bot may join by themselves.
+  selfJoin    Boolean       @default(false)
+  leader      User?         @relation(fields: [leaderId], references: [id], onDelete: SetNull)
+  leaderId    String?
+  /// When the weeks and lessons were last saved, so two editors cannot overwrite each other.
+  outlineAt   DateTime      @default(now())
+  weeks       StudyWeek[]
+  members     StudyMember[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([leaderId])
+}
+
+model StudyWeek {
+  id       String      @id @default(cuid())
+  class    StudyClass  @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId  String
+  position Int
+  title    String
+  summary  String?
+  items    StudyItem[]
+
+  @@index([classId, position])
+}
+
+enum StudyItemKind {
+  LESSON
+  QUIZ
+}
+
+model StudyItem {
+  id        String          @id @default(cuid())
+  week      StudyWeek       @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  weekId    String
+  position  Int
+  kind      StudyItemKind
+  title     String
+  /// Bible reading, e.g. "Mark 1:1-20".
+  passage   String?
+  body      String?
+  videoUrl  String?
+  fileUrl   String?
+  /// Quizzes: [{ id, text, options: [..], answer: index, explanation? }]. The answers never leave the server before a pass.
+  questions Json            @default("[]")
+  progress  StudyProgress[]
+
+  @@index([weekId, position])
+}
+
+model StudyMember {
+  id           String           @id @default(cuid())
+  class        StudyClass       @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classId      String
+  person       Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId     String
+  status       EnrollmentStatus @default(ENROLLED)
+  joinedAt     DateTime         @default(now())
+  completedAt  DateTime?
+  lastActiveAt DateTime?
+  /// The last week announced to them on Telegram, and when the bot last wrote about this class.
+  notifiedWeek Int              @default(0)
+  remindedAt   DateTime?
+  progress     StudyProgress[]
+
+  @@unique([classId, personId])
+  @@index([personId])
+}
+
+model StudyProgress {
+  id        String      @id @default(cuid())
+  member    StudyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId  String
+  item      StudyItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  itemId    String
+  /// Set once the lesson is done or the quiz is passed.
+  doneAt    DateTime?
+  bestScore Int?
+  attempts  Int         @default(0)
+  updatedAt DateTime    @updatedAt
+
+  @@unique([memberId, itemId])
 }
 
 // ─── Translations ──────────────────────────────────────────────────────────

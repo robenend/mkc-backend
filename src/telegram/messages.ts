@@ -238,16 +238,39 @@ const T = {
   notConnected: { en: 'This chat is not connected, so there is nothing to stop.', am: 'ይህ ውይይት አልተገናኘም፤ የሚቆም ነገር የለም።', om: 'Chaatiin kun hin walqabanne; wanti dhaabamu hin jiru.' },
   helloTitle: { en: 'Hello!', am: 'ሰላም!', om: 'Akkam!' },
   helpTitle: { en: 'Help', am: 'እገዛ', om: 'Gargaarsa' },
-  helpNotConnected: {
-    en: 'To connect, open the link the church gave you. It starts this bot with your personal code.',
-    am: 'ለመገናኘት ቤተ ክርስቲያኑ የሰጠዎትን ሊንክ ይክፈቱ። ቦቱን በግል ኮድዎ ያስጀምረዋል።',
-    om: 'Walqabachuuf liinkii waldaan isiniif kenne banaa. Bootii kana koodii dhuunfaa keessaniin jalqabsiisa.',
-  },
   helpConnected: {
     en: 'You’re connected as {name}. Messages from the church arrive here automatically.',
     am: 'እንደ {name} ተገናኝተዋል። ከቤተ ክርስቲያኑ የሚላኩ መልእክቶች እዚህ በራሳቸው ይደርሳሉ።',
     om: 'Akka {name}tti walqabattaniittu. Ergaan waldaa irraa ofumaan as dhufa.',
   },
+  helpShare: {
+    en: 'To connect, press “Share my phone number” below, or open the link the church gave you.',
+    am: 'ለመገናኘት ከታች «ስልክ ቁጥሬን አጋራ» የሚለውን ይጫኑ፣ ወይም ቤተ ክርስቲያኑ የሰጠዎትን ሊንክ ይክፈቱ።',
+    om: 'Walqabachuuf gaditti “Lakkoofsa bilbilaa koo qoodi” tuqaa, ykn liinkii waldaan isiniif kenne banaa.',
+  },
+  sharePhone: { en: 'Share my phone number', am: 'ስልክ ቁጥሬን አጋራ', om: 'Lakkoofsa bilbilaa koo qoodi' },
+  phoneThanks: { en: 'Thank you! We found you in the church register.', am: 'እናመሰግናለን! በቤተ ክርስቲያኑ መዝገብ ውስጥ አግኝተንዎታል።', om: 'Galatoomaa! Galmee waldaa keessatti isin argineerra.' },
+  phoneUnknownTitle: { en: 'Number not found', am: 'ቁጥሩ አልተገኘም', om: 'Lakkoofsi hin argamne' },
+  phoneUnknown: {
+    en: 'We couldn’t match this number to one person in the church register. Ask the church office to save it as your Telegram number, then share it again.',
+    am: 'ይህን ቁጥር በቤተ ክርስቲያኑ መዝገብ ውስጥ ካለ አንድ ሰው ጋር ማዛመድ አልቻልንም። የቤተ ክርስቲያኑ ቢሮ እንደ ቴሌግራም ቁጥርዎ እንዲመዘግበው ይጠይቁ፣ ከዚያ እንደገና ያጋሩት።',
+    om: 'Lakkoofsa kana nama tokko galmee waldaa keessa jiru wajjin walsimsiisuu hin dandeenye. Waajjirri waldaa akka lakkoofsa Telegraamii keessaniitti akka galmeessu gaafadhaa, sana booda irra deebiin qoodaa.',
+  },
+  phoneOwnOnly: { en: 'Please share your own number with the button below.', am: 'እባክዎ ከታች ባለው ቁልፍ የራስዎን ቁጥር ያጋሩ።', om: 'Maaloo lakkoofsa mataa keessanii qabduu gadiitiin qoodaa.' },
+
+  // Self-paced classes
+  learnTitle: { en: 'My classes', am: 'ክፍሎቼ', om: 'Kutaalee koo' },
+  learnLead: { en: 'Open your lessons and quizzes here. Your progress is saved as you go.', am: 'ትምህርቶችዎንና ፈተናዎችዎን እዚህ ይክፈቱ። እድገትዎ በራሱ ይቀመጣል።', om: 'Barnootaa fi qormaata keessan asitti banaa. Adeemsi keessan ofumaan kuufama.' },
+  learnSoon: { en: 'The lessons can’t be opened here yet. Please ask the church office.', am: 'ትምህርቶቹን እዚህ ገና መክፈት አይቻልም። እባክዎ የቤተ ክርስቲያኑን ቢሮ ይጠይቁ።', om: 'Barnoota asitti banuun ammaaf hin danda’amu. Maaloo waajjira waldaa gaafadhaa.' },
+  learnOpen: { en: 'Open my lessons', am: 'ትምህርቶቼን ክፈት', om: 'Barnoota koo bani' },
+  studyAdded: { en: 'You’re in a new class', am: 'አዲስ ክፍል ውስጥ ገብተዋል', om: 'Kutaa haaraa keessa jirtu' },
+  studyAddedLead: { en: 'Learn at your own pace, a little each week. Press the button to begin.', am: 'በየሳምንቱ ጥቂት በጥቂት፣ በራስዎ ፍጥነት ይማሩ። ለመጀመር ቁልፉን ይጫኑ።', om: 'Torban torbaniin xiqqoo xiqqoon, saffisa keessaniin baradhaa. Jalqabuuf qabduu tuqaa.' },
+  studyStarts: { en: 'Starts', am: 'የሚጀምረው', om: 'Kan jalqabu' },
+  studyWeek: { en: 'Week {n} is open', am: 'ሳምንት {n} ተከፍቷል', om: 'Torbaan {n} banameera' },
+  studyWeekLead: { en: 'New lessons are ready for you.', am: 'አዳዲስ ትምህርቶች ተዘጋጅተውልዎታል።', om: 'Barnoonni haaraan isiniif qophaa’eera.' },
+  studyNudge: { en: 'Ready for your next lesson?', am: 'ለቀጣዩ ትምህርት ዝግጁ ነዎት?', om: 'Barnoota itti aanuuf qophiidhaa?' },
+  studyNudgeLead: { en: 'You can continue from where you stopped. Even ten minutes helps.', am: 'ካቆሙበት መቀጠል ይችላሉ። አሥር ደቂቃ እንኳ ይጠቅማል።', om: 'Bakka dhaabdanii itti fufuu dandeessu. Daqiiqaan kudhan illee ni fayyada.' },
+  cmdLearn: { en: 'My lessons and quizzes', am: 'ትምህርቶቼና ፈተናዎቼ', om: 'Barnootaa fi qormaata koo' },
   cmdStart: { en: 'Connect with your church link', am: 'በቤተ ክርስቲያኑ ሊንክ ይገናኙ', om: 'Liinkii waldaatiin walqabadhaa' },
   cmdLanguage: { en: 'Change the message language', am: 'የመልእክት ቋንቋ ይቀይሩ', om: 'Afaan ergaa jijjiiraa' },
   cmdHelp: { en: 'What this bot does', am: 'ይህ ቦት ምን እንደሚሠራ', om: 'Bootiin kun maal akka hojjetu' },
@@ -472,7 +495,38 @@ export function sessionReminder(ctx: Ctx, s: SessionInfo): string {
   });
 }
 
+/* --------------------------------------------------------------------------- self-paced classes */
+
+export function studyAdded(ctx: Ctx, c: { className: string; startsOn?: Date | null }): string {
+  const later = c.startsOn && c.startsOn > (ctx.now ?? new Date()) ? c.startsOn : null;
+  return card({
+    icon: '🌱', title: tr('studyAdded', ctx.lang), church: ctx.church, lang: ctx.lang,
+    facts: facts(classFact(c.className), later ? dateFact(later, ctx, tr('studyStarts', ctx.lang)) : null),
+    footer: tr('studyAddedLead', ctx.lang),
+  });
+}
+
+export function studyWeek(ctx: Ctx, w: { className: string; n: number; title: string }): string {
+  return card({
+    icon: '📖', title: tr('studyWeek', ctx.lang, { n: w.n }), church: ctx.church, lang: ctx.lang,
+    facts: facts(classFact(w.className), topicFact(w.title, ctx)),
+    footer: tr('studyWeekLead', ctx.lang),
+  });
+}
+
+export function studyNudge(ctx: Ctx, c: { className: string }): string {
+  return card({ icon: '👋', title: tr('studyNudge', ctx.lang), church: ctx.church, lang: ctx.lang, facts: facts(classFact(c.className)), footer: tr('studyNudgeLead', ctx.lang) });
+}
+
+export const learnMenu = (ctx: Ctx, ready: boolean) =>
+  card({ icon: '📚', title: tr('learnTitle', ctx.lang), church: ctx.church, lang: ctx.lang, lead: escapeHtml(tr(ready ? 'learnLead' : 'learnSoon', ctx.lang)) });
+
 /* ------------------------------------------------------------------------------ bot conversation */
+
+export const phoneThanks = (ctx: Ctx) => `✅ ${escapeHtml(tr('phoneThanks', ctx.lang))}`;
+export const phoneOwnOnly = (ctx: Ctx) => escapeHtml(tr('phoneOwnOnly', ctx.lang));
+export const phoneUnknown = (ctx: Ctx) => card({ icon: '🔎', title: tr('phoneUnknownTitle', ctx.lang), church: ctx.church, lang: ctx.lang, lead: escapeHtml(tr('phoneUnknown', ctx.lang)) });
+
 
 export function welcome(ctx: Ctx, name: string, kind: 'user' | 'person', canChooseLanguage: boolean): string {
   return card({
@@ -501,6 +555,7 @@ export const notConnected = (ctx: Ctx) => card({ icon: 'ℹ️', title: tr('help
 /** /help and the reply to anything the bot does not understand. */
 export function help(ctx: Ctx, connectedAs: string | null): string {
   const commands = [
+    ...(connectedAs ? [`/learn · ${escapeHtml(tr('cmdLearn', ctx.lang))}`] : []),
     `/language · ${escapeHtml(tr('cmdLanguage', ctx.lang))}`,
     `/help · ${escapeHtml(tr('cmdHelp', ctx.lang))}`,
     `/stop · ${escapeHtml(tr('cmdStop', ctx.lang))}`,
@@ -509,13 +564,14 @@ export function help(ctx: Ctx, connectedAs: string | null): string {
     icon: connectedAs ? 'ℹ️' : '👋',
     title: tr(connectedAs ? 'helpTitle' : 'helloTitle', ctx.lang),
     church: ctx.church, lang: ctx.lang,
-    lead: `${escapeHtml(connectedAs ? tr('helpConnected', ctx.lang, { name: connectedAs }) : tr('helpNotConnected', ctx.lang))}\n\n${commands}`,
+    lead: `${escapeHtml(connectedAs ? tr('helpConnected', ctx.lang, { name: connectedAs }) : tr('helpShare', ctx.lang))}\n\n${commands}`,
   });
 }
 
 /** Bot command menu, per language (setMyCommands). */
 export const commandList = (lang: Lang) => [
   { command: 'start', description: tr('cmdStart', lang) },
+  { command: 'learn', description: tr('cmdLearn', lang) },
   { command: 'language', description: tr('cmdLanguage', lang) },
   { command: 'help', description: tr('cmdHelp', lang) },
   { command: 'stop', description: tr('cmdStop', lang) },

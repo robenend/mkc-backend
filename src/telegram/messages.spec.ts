@@ -142,12 +142,12 @@ describe('message catalog', () => {
   });
 
   it('has a command menu in each language', () => {
-    for (const l of M.LANGS) expect(M.commandList(l).map((c) => c.command)).toEqual(['start', 'language', 'help', 'stop']);
+    for (const l of M.LANGS) expect(M.commandList(l).map((c) => c.command)).toEqual(['start', 'learn', 'language', 'help', 'stop']);
   });
 });
 
 describe('bot conversation', () => {
-  function setup(opts: { user?: any; person?: any; owner?: any; localization?: any } = {}) {
+  function setup(opts: { user?: any; person?: any; owner?: any; localization?: any; register?: any[]; study?: any } = {}) {
     const prisma: any = {
       user: {
         findUnique: jest.fn(async ({ where }: any) => (where.telegramLinkCode ? (opts.user ?? null) : (opts.owner ?? null))),
@@ -159,7 +159,9 @@ describe('bot conversation', () => {
         findUnique: jest.fn(async ({ where }: any) => (where.telegramLinkCode ? (opts.person ?? null) : null)),
         update: jest.fn(async () => ({})),
         updateMany: jest.fn(async () => ({ count: 0 })),
+        findMany: jest.fn(async () => opts.register ?? []),
       },
+      studyMember: { findFirst: jest.fn(async () => opts.study ?? null) },
     };
     const settings: any = { all: jest.fn(async () => ({ organization: { name: 'Bole MKC' }, localization: opts.localization ?? { defaultLanguage: 'en', languages: ['en', 'am', 'om'] } })) };
     const svc = new TelegramService(prisma, settings);
@@ -177,6 +179,26 @@ describe('bot conversation', () => {
     const [, html, markup] = send.mock.calls[0];
     expect(html).toContain('Baga nagaan dhuftan, Chaltu!');
     expect(markup?.keyboard?.flat().map((b) => b.callback_data)).toEqual(['lang:en', 'lang:am', 'lang:om']);
+  });
+
+  const contact = (phone_number: string, user_id: number): TgUpdate => ({ update_id: 1, message: { chat: { id: 1, type: 'private' }, from: { id: 1, language_code: 'am' }, contact: { phone_number, user_id } } });
+  const register = [{ id: 'p1', fullName: 'Sara', phone: '0911000000', telegramPhone: '0922 000 000', language: null }];
+
+  it('connects the person whose Telegram number was shared, and offers their lessons', async () => {
+    const { svc, prisma, send } = setup({ register, study: { class: { title: 'Mark', startsOn: null } } });
+    await svc.handleUpdate(contact('251922000000', 1));
+    expect(prisma.person.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'p1' }, data: expect.objectContaining({ telegramChatId: '1', language: 'am' }) }));
+    expect(send.mock.calls[0][2]).toEqual({ sharePhone: false });
+    expect(send.mock.calls.at(-1)![1]).toContain('Mark');
+  });
+
+  it('does not connect someone else’s contact, an unknown number or the main number of someone with another Telegram number', async () => {
+    for (const [phone, sender] of [['251922000000', 2], ['251933000000', 1], ['251911000000', 1]] as const) {
+      const { svc, prisma, send } = setup({ register });
+      await svc.handleUpdate(contact(phone, sender));
+      expect(prisma.person.update).not.toHaveBeenCalled();
+      expect(send.mock.calls[0][2]?.sharePhone).toBeTruthy();
+    }
   });
 
   it('keeps a language already chosen', async () => {

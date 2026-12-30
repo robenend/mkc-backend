@@ -238,6 +238,7 @@ export class ManageApplicationsController {
       gender: keep(existing?.gender, a.gender),
       birthDate: keep(existing?.birthDate, toDate(a.birthDate)?.toISOString()),
       phone: keep(existing?.phone, a.phone),
+      telegramPhone: keep(existing?.telegramPhone, a.telegramPhone),
       email: keep(existing?.email, a.email),
       area: keep(existing?.area, a.area),
       address: keep(existing?.address, a.address),

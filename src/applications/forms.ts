@@ -14,6 +14,7 @@ const common = {
   gender: z.enum(['MALE', 'FEMALE'], { errorMap: () => ({ message: 'Please choose one' }) }),
   birthDate: optDateText(),
   phone: z.string().trim().min(7, 'Please give a phone number we can reach you on').max(30).regex(/^[+\d][\d\s()-]{6,}$/, 'Use digits, spaces or + only'),
+  telegramPhone: optText(30),
   email: optEmail(),
   area: optText(120),
   address: optText(300),

@@ -12,7 +12,7 @@ import { decrypt, encrypt } from './crypto';
  * another model's nested `create`/`update`; assertQueryable below rejects it.
  */
 export const ENCRYPTED_FIELDS: Record<string, readonly string[]> = {
-  Person: ['fullName', 'birthDate', 'phone', 'email', 'area', 'address', 'maritalStatus', 'occupation', 'baptismChurch', 'previousChurch', 'notes'],
+  Person: ['fullName', 'birthDate', 'phone', 'telegramPhone', 'email', 'area', 'address', 'maritalStatus', 'occupation', 'baptismChurch', 'previousChurch', 'notes'],
   Donation: ['amount', 'donorName', 'donorEmail', 'donorPhone', 'providerRef', 'note'],
   Application: ['fullName', 'phone', 'email'],
   ApplicationDocument: ['fileName'],

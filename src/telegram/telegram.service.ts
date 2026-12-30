@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { request as httpsRequest } from 'node:https';
+import { matchTelegramPhone } from '../common/phone';
 import { config } from '../config';
 import { PrismaService } from '../prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -14,16 +15,18 @@ type TgChat = { id: number; type: string; first_name?: string };
 
 export interface TgUpdate {
   update_id: number;
-  message?: { message_id?: number; chat: TgChat; from?: TgUser; text?: string };
+  message?: { message_id?: number; chat: TgChat; from?: TgUser; text?: string; contact?: { phone_number: string; user_id?: number } };
   callback_query?: { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: TgChat } };
 }
 
-type InlineButton = { text: string; url?: string; callback_data?: string };
+type InlineButton = { text: string; url?: string; callback_data?: string; web_app?: { url: string } };
 
 /** Optional buttons under a message: one link button, or a full inline keyboard. */
 export interface Markup {
   button?: { text: string; url: string };
   keyboard?: InlineButton[][];
+  /** Show a button that shares the person's own phone number (its label), or take that button away again. */
+  sharePhone?: string | false;
 }
 
 /** Someone the bot writes to: a chat and the language they asked for (null = church default). */
@@ -53,6 +56,16 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
   get enabled() {
     return !!config.telegram.token;
+  }
+
+  /** Address of the lessons Mini App, or null: Telegram only opens https addresses. */
+  get learnUrl(): string | null {
+    return config.publicSiteUrl.startsWith('https://') ? `${config.publicSiteUrl}/learn.html` : null;
+  }
+
+  /** Button that opens the lessons inside Telegram. */
+  learnButton(lang: Lang): Markup | undefined {
+    return this.learnUrl ? { keyboard: [[{ text: `📚 ${M.tr('learnOpen', lang)}`, web_app: { url: this.learnUrl } }]] } : undefined;
   }
 
   async onModuleInit() {
@@ -207,12 +220,14 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
   /* ---------------------------------------------------------------------------------- updates */
 
-  /** Handles /start <code> (connect), /language, /help, /stop, language buttons, and anything else (help). */
+  /** Handles /start <code> and a shared phone number (connect), /learn, /language, /help, /stop, language buttons, and anything else (help). */
   async handleUpdate(update: TgUpdate) {
     if (update.callback_query) return this.handleCallback(update.callback_query);
     const msg = update.message;
-    if (!msg?.text || msg.chat.type !== 'private') return;
+    if (!msg || msg.chat.type !== 'private') return;
     const chatId = String(msg.chat.id);
+    if (msg.contact) return this.handleContact(chatId, msg.contact, msg.from);
+    if (!msg.text) return;
     const [rawCommand, payload] = msg.text.trim().split(/\s+/, 2);
     const command = rawCommand.toLowerCase().replace(/@\w+$/, '');
     const tgLang = M.fromTelegramLanguage(msg.from?.language_code);
@@ -239,7 +254,9 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       const ctx: Ctx = { lang, church: c.church };
       const many = c.offered.length > 1;
       const name = user ? user.name : person!.fullName;
-      return this.send(chatId, M.welcome(ctx, name, user ? 'user' : 'person', many), many ? { keyboard: this.languageKeyboard(c.offered, lang) } : undefined);
+      const sent = await this.send(chatId, M.welcome(ctx, name, user ? 'user' : 'person', many), many ? { keyboard: this.languageKeyboard(c.offered, lang) } : undefined);
+      if (person) await this.offerLessons(person.id, chatId, ctx);
+      return sent;
     }
 
     const owner = await this.ownerOf(chatId);
@@ -252,11 +269,49 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       ]);
       return this.send(chatId, u.count + p.count ? M.stopped(ctx) : M.notConnected(ctx));
     }
+    if (command === '/learn' && owner.person) return this.send(chatId, M.learnMenu(ctx, !!this.learnUrl), this.learnButton(ctx.lang));
     if (command === '/language' || command === '/lang') {
-      if (!owner.name) return this.send(chatId, M.help(ctx, null));
+      if (!owner.name) return this.sendHelp(chatId, ctx, null);
       return this.send(chatId, M.languagePrompt(ctx, ctx.offered), ctx.offered.length > 1 ? { keyboard: this.languageKeyboard(ctx.offered, ctx.lang) } : undefined);
     }
-    return this.send(chatId, M.help(ctx, owner.name));
+    return this.sendHelp(chatId, ctx, owner.name);
+  }
+
+  /** Help; someone who is not connected yet also gets the button that shares their phone number. */
+  private sendHelp(chatId: string, ctx: Ctx, name: string | null) {
+    return this.send(chatId, M.help(ctx, name), name ? undefined : { sharePhone: M.tr('sharePhone', ctx.lang) });
+  }
+
+  /**
+   * Someone shared a phone number with the bot's button. Telegram vouches that it is their own account's number
+   * (user_id is the sender), so it connects the one person in the register it belongs to.
+   */
+  private async handleContact(chatId: string, contact: { phone_number: string; user_id?: number }, from?: TgUser) {
+    const tgLang = M.fromTelegramLanguage(from?.language_code);
+    const before = await this.ownerOf(chatId);
+    const ctx = await this.ctxFor(before.language, tgLang);
+    if (!from || contact.user_id !== from.id) return this.send(chatId, M.phoneOwnOnly(ctx), { sharePhone: M.tr('sharePhone', ctx.lang) });
+    const people = await this.prisma.person.findMany({
+      where: { OR: [{ phone: { not: null } }, { telegramPhone: { not: null } }] },
+      select: { id: true, fullName: true, phone: true, telegramPhone: true, language: true },
+    });
+    const found = matchTelegramPhone(people, contact.phone_number);
+    if (found.length !== 1) return this.send(chatId, M.phoneUnknown(ctx), { sharePhone: M.tr('sharePhone', ctx.lang) });
+    const [person] = found;
+    const language = person.language ?? (tgLang && ctx.offered.includes(tgLang) ? tgLang : null);
+    await this.prisma.person.updateMany({ where: { telegramChatId: chatId, id: { not: person.id } }, data: { telegramChatId: null } });
+    await this.prisma.person.update({ where: { id: person.id }, data: { telegramChatId: chatId, telegramLinkCode: null, consentContact: true, ...(person.language ? {} : { language }) } });
+    const own = await this.ctxFor(language, tgLang);
+    await this.send(chatId, M.phoneThanks(own), { sharePhone: false });
+    const many = own.offered.length > 1;
+    await this.send(chatId, M.welcome(own, person.fullName, 'person', many), many ? { keyboard: this.languageKeyboard(own.offered, own.lang) } : undefined);
+    await this.offerLessons(person.id, chatId, own);
+  }
+
+  /** After connecting: the lessons button, for someone already placed in a self-paced class. */
+  private async offerLessons(personId: string, chatId: string, ctx: Ctx) {
+    const m = await this.prisma.studyMember.findFirst({ where: { personId, status: 'ENROLLED', class: { status: 'OPEN' } }, select: { class: { select: { title: true, startsOn: true } } }, orderBy: { joinedAt: 'desc' } });
+    if (m) await this.send(chatId, M.studyAdded(ctx, { className: m.class.title, startsOn: m.class.startsOn }), this.learnButton(ctx.lang));
   }
 
   /** A language button was pressed: save the choice for whoever owns the chat, and confirm. */
@@ -319,6 +374,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
         ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+        ...(markup?.sharePhone ? { reply_markup: { keyboard: [[{ text: `📱 ${markup.sharePhone}`, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } } : {}),
+        ...(markup?.sharePhone === false ? { reply_markup: { remove_keyboard: true } } : {}),
       });
       return true;
     } catch (e) {

@@ -8,6 +8,17 @@ export function normalizePhone(phone: string | null | undefined): string {
   return digits;
 }
 
+/**
+ * Whose Telegram number this is: the person it is recorded for as a Telegram number, else the people whose
+ * main phone it is and who have no other Telegram number.
+ */
+export function matchTelegramPhone<P extends { phone: string | null; telegramPhone: string | null }>(people: P[], phone: string): P[] {
+  const key = normalizePhone(phone);
+  if (key.length < 7) return [];
+  const own = people.filter((p) => normalizePhone(p.telegramPhone) === key);
+  return own.length ? own : people.filter((p) => !p.telegramPhone && normalizePhone(p.phone) === key);
+}
+
 /** People in the register with the same phone number, however it was typed. Phones are encrypted, so they are compared here. */
 export async function findPeopleByPhone(prisma: PrismaService, phone: string | null | undefined, take = 10) {
   const key = normalizePhone(phone);

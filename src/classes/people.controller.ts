@@ -29,10 +29,10 @@ export class PeopleExtrasController {
     // Names and phones are encrypted, so they are matched here rather than in the database.
     const people = await this.prisma.person.findMany({
       where: { stage: { not: 'INACTIVE' } },
-      select: { id: true, fullName: true, phone: true, stage: true },
+      select: { id: true, fullName: true, phone: true, telegramPhone: true, stage: true },
     });
     const found = people.filter(
-      (p) => matchesText(p, ['fullName'], q) || (digits.length >= 4 && (p.phone ?? '').replace(/\D/g, '').includes(digits.slice(-7))),
+      (p) => matchesText(p, ['fullName'], q) || (digits.length >= 4 && [p.phone, p.telegramPhone].some((n) => (n ?? '').replace(/\D/g, '').includes(digits.slice(-7)))),
     );
     return sortByField(found, 'fullName', 'asc').slice(0, 12);
   }

@@ -1,4 +1,4 @@
-import { findPeopleByPhone } from '../common/phone';
+import { findPeopleByPhone, normalizePhone } from '../common/phone';
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 import { optDate, optEmail, optId, optNumber, optText, optUrl, reqText } from '../common/validation';
@@ -347,7 +347,7 @@ export const RESOURCES: ResourceConfig[] = [
     entity: 'Person',
     branchScope: 'none',
     publishing: 'none',
-    searchFields: ['fullName', 'phone', 'email', 'area'],
+    searchFields: ['fullName', 'phone', 'telegramPhone', 'email', 'area'],
     filters: { stage: ['VISITOR', 'ATTENDER', 'NEW_BELIEVER', 'MEMBER', 'INACTIVE'], gender: ['MALE', 'FEMALE'] },
     orderBy: { fullName: 'asc' },
     sortable: ['fullName', 'stage', 'area', 'membershipDate', 'createdAt', 'updatedAt'],
@@ -357,6 +357,7 @@ export const RESOURCES: ResourceConfig[] = [
       gender: z.enum(['MALE', 'FEMALE']).nullable().optional(),
       birthDate: optDate(),
       phone: optText(30),
+      telegramPhone: optText(30),
       email: optEmail(),
       area: optText(120),
       address: optText(300),
@@ -377,6 +378,14 @@ export const RESOURCES: ResourceConfig[] = [
     }),
     // One record per person: a phone number already in the register points to that person instead.
     checkAsync: async (input, { prisma, id }) => {
+      // A Telegram account belongs to one person, so its number does too.
+      const telegram = normalizePhone(input.telegramPhone);
+      if (telegram) {
+        const all = await prisma.person.findMany({ where: { telegramPhone: { not: null } }, select: { id: true, fullName: true, telegramPhone: true } });
+        const owner = all.find((p) => p.id !== id && normalizePhone(p.telegramPhone) === telegram);
+        const message = telegram.length < 7 ? 'Enter the full phone number' : owner ? `${owner.fullName} already uses this number for Telegram.` : null;
+        if (message) throw new BadRequestException({ statusCode: 400, message: 'Validation failed', issues: [{ path: 'telegramPhone', message }] });
+      }
       if (!input.phone) return;
       const other = (await findPeopleByPhone(prisma, input.phone, 5)).find((p) => p.id !== id);
       if (other) {
