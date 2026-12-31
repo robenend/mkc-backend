@@ -839,6 +839,24 @@ model StudyItem {
   @@index([weekId, position])
 }
 
+/// The church's own copy of a Bible reading, so lessons don't depend on the service it came from. Students see it
+/// once someone has checked it. Shared by all classes that use the same reading.
+model BiblePassage {
+  id          String    @id @default(cuid())
+  /// en, am or om
+  lang        String
+  /// Language-free, e.g. "2TI 3:15-17" (study/bible.ts).
+  ref         String
+  /// [{ title, verses: [{ n, text }] }]
+  parts       Json
+  checkedAt   DateTime?
+  checkedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([lang, ref])
+}
+
 model StudyMember {
   id           String           @id @default(cuid())
   class        StudyClass       @relation(fields: [classId], references: [id], onDelete: Cascade)

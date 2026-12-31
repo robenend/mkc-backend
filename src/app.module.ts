@@ -26,6 +26,7 @@ import { LearnController, StudentGuard } from './study/learn.controller';
 import { StudyRemindersService } from './study/study-reminders.service';
 import { GroupsController } from './study/groups.controller';
 import { StudyService } from './study/study.service';
+import { BibleService } from './study/bible.service';
 import { StudyController } from './study/study.controller';
 import { TelegramAccountController, TelegramWebhookController } from './telegram/telegram.controller';
 import { RegistrationService } from './telegram/registration.service';
@@ -93,6 +94,7 @@ import { UsersController } from './users/users.controller';
     ClassRemindersService,
     StudyRemindersService,
     StudyService,
+    BibleService,
     StudentGuard,
     SettingsService,
     TranslationService,

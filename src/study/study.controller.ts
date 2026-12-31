@@ -11,6 +11,7 @@ import { optId, optText, optUrl, reqText, str } from '../common/validation';
 import { PrismaService } from '../prisma.service';
 import * as M from '../telegram/messages';
 import { TelegramService } from '../telegram/telegram.service';
+import { BibleService } from './bible.service';
 import { REACH, recipient, StudyService } from './study.service';
 import { notReady, openWeeks, outlineSchema, studentView } from './rules';
 
@@ -37,6 +38,8 @@ const INCLUDE = {
   weeks: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
 } satisfies Prisma.StudyClassInclude;
 
+const passages = (c: { weeks: { items: { passage: string | null }[] }[] }) => c.weeks.flatMap((w) => w.items.map((i) => i.passage));
+
 /** Writing self-paced classes, choosing students and following their progress. Uses the "classes" permission. */
 @Controller('manage/study')
 @UseGuards(AuthGuard)
@@ -46,6 +49,7 @@ export class StudyController {
     private readonly audit: AuditService,
     private readonly telegram: TelegramService,
     private readonly study: StudyService,
+    private readonly bible: BibleService,
   ) {}
 
   private async find(user: AuthUser, id: string) {
@@ -91,6 +95,7 @@ export class StudyController {
       ...c,
       groups: c.groups.map((g) => g.group),
       openWeeks: open,
+      versesToCheck: await this.bible.unchecked(passages(c)),
       members: sortByField(
         members.map(({ person, guest, progress, ...m }) => {
           const v = studentView(c, new Set(progress.filter((p) => p.doneAt).map((p) => p.itemId)), now);
@@ -143,6 +148,24 @@ export class StudyController {
     let sent = 0;
     if (c.status === 'DRAFT' && next.status === 'OPEN') sent = await this.study.announce(id);
     return { ...(await this.get(user, id)), sent };
+  }
+
+  /** The class's Bible readings in each language, for someone to check before students can open them. */
+  @Get(':id/verses')
+  async verses(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    assertCan(user, 'classes', 'update');
+    return this.bible.review(passages(await this.find(user, id)));
+  }
+
+  @Post(':id/verses')
+  @HttpCode(200)
+  async checkVerses(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    assertCan(user, 'classes', 'update');
+    const c = await this.find(user, id);
+    const { ids, show } = z.object({ ids: z.array(z.string().max(40)).min(1).max(1000), show: z.boolean() }).parse(body);
+    const count = await this.bible.setChecked(passages(c), ids, show ? user.id : null);
+    await this.audit.log(user, 'update', 'StudyClass', id, { summary: `${c.title} (${count} Bible texts ${show ? 'approved' : 'hidden'})` });
+    return this.bible.review(passages(c));
   }
 
   /** Saves all weeks, lessons and quizzes at once. Kept ones keep their students' progress. */

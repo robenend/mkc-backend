@@ -6,11 +6,15 @@ import { PrismaService } from '../prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { fromTelegramLanguage, resolveLanguage } from '../telegram/messages';
 import { TelegramUser, telegramUser } from './init-data';
+import { BibleLang } from './bible';
+import { BibleService } from './bible.service';
 import { StudyService } from './study.service';
 import { grade, openWeeks, Question, studentView } from './rules';
 
 /** Someone in the register, or a guest: anyone on Telegram, for classes open to everyone. */
 interface Student { personId: string | null; guestId: string | null; user: TelegramUser; name: string; language: string | null }
+
+const bibleLang = (lang: string | undefined, s: Student): BibleLang => [lang, s.language].find((l) => l === 'en' || l === 'am' || l === 'om') as BibleLang | undefined ?? 'am';
 
 /** Matches this student's own places in classes. */
 const own = (s: Student) => (s.personId ? { personId: s.personId } : { guestId: s.guestId ?? 'none' });
@@ -53,6 +57,7 @@ export class LearnController {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly study: StudyService,
+    private readonly bible: BibleService,
   ) {}
 
   @Get('me')
@@ -172,14 +177,27 @@ export class LearnController {
   @Get('items/:id')
   async open(@CurrentStudent() student: Student, @Param('id') id: string, @Query('lang') lang?: string) {
     const { item, member, progress } = await this.item(student, id);
+    // Before translating: the reading is looked up as the leader wrote it.
+    const verses = !!(await this.bible.checked(item.passage, bibleLang(lang, student)));
     await Promise.all([this.translateItem(lang, member.classId, item), this.study.localize(lang, [member.class])]);
     const done = !!progress?.doneAt;
     return {
       id: item.id, classId: member.classId, classTitle: member.class.title, week: member.class.weeks.findIndex((w) => w.id === item.weekId) + 1, colour: (await this.colours()).get(member.classId) ?? 0, kind: item.kind, title: item.title, passage: item.passage, body: item.body, videoUrl: item.videoUrl, fileUrl: item.fileUrl,
+      // Whether the reading can be opened inside the lesson.
+      verses,
       done, closed: member.class.status === 'CLOSED', bestScore: progress?.bestScore ?? null, attempts: progress?.attempts ?? 0, passPercent: member.class.passPercent,
       // The right answers are only sent once the quiz has been passed.
       questions: (item.questions as unknown as Question[]).map((q) => ({ id: q.id, text: q.text, options: q.options, ...(done ? { answer: q.answer, explanation: q.explanation ?? null } : {}) })),
     };
+  }
+
+  /** The verses of a lesson's Bible reading, in the language they read in. */
+  @Get('items/:id/verses')
+  async verses(@CurrentStudent() student: Student, @Param('id') id: string, @Query('lang') lang?: string) {
+    const { item } = await this.item(student, id);
+    const text = await this.bible.checked(item.passage, bibleLang(lang, student));
+    if (!text) throw new NotFoundException('This reading cannot be shown here. Please read it in your own Bible.');
+    return text;
   }
 
   private async translateItem(lang: string | undefined, classId: string, item: { id: string }) {
