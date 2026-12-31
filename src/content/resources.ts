@@ -232,6 +232,7 @@ export const RESOURCES: ResourceConfig[] = [
       imageUrl: optUrl(),
       imageAlt: optText(200),
       ...publishable,
+      showViews: z.boolean().optional(),
     }),
     check: checkSchedule,
     toData: relations({ speakerId: 'speaker', categoryId: 'category', branchId: 'branch', ministryId: 'ministry' }),
@@ -266,6 +267,7 @@ export const RESOURCES: ResourceConfig[] = [
       ministryId: optId(),
       cancelled: z.boolean().optional(),
       ...publishable,
+      showViews: z.boolean().optional(),
     }),
     check: (input) => {
       checkSchedule(input);
@@ -298,6 +300,7 @@ export const RESOURCES: ResourceConfig[] = [
       branchId: optId(),
       ministryId: optId(),
       ...publishable,
+      showViews: z.boolean().optional(),
     }),
     check: checkSchedule,
     toData: (input, mode) => {

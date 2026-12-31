@@ -247,6 +247,8 @@ model Sermon {
   status         ContentStatus   @default(DRAFT)
   publishAt      DateTime?
   featured       Boolean         @default(false)
+  /// Show visitors how many times it was opened.
+  showViews      Boolean         @default(false)
   seoTitle       String?
   seoDescription String?
   createdAt      DateTime        @default(now())
@@ -281,6 +283,8 @@ model Event {
   publishAt       DateTime?
   cancelled       Boolean       @default(false)
   featured        Boolean       @default(false)
+  /// Show visitors how many times it was opened.
+  showViews       Boolean       @default(false)
   seoTitle        String?
   seoDescription  String?
   createdAt       DateTime      @default(now())
@@ -316,6 +320,8 @@ model NewsPost {
   status         ContentStatus @default(DRAFT)
   publishAt      DateTime?
   featured       Boolean       @default(false)
+  /// Show visitors how many times it was opened.
+  showViews      Boolean       @default(false)
   seoTitle       String?
   seoDescription String?
   createdAt      DateTime      @default(now())
@@ -933,4 +939,28 @@ model ContentLanguage {
   lang     String
 
   @@id([entity, entityId])
+}
+
+// ─── Reach ─────────────────────────────────────────────────────────────────
+
+/// One visitor's visits to one page or item on one day (church time). Anonymous: `visitor` is a one-way hash of a
+/// random number kept in their browser.
+model ContentVisit {
+  /// "Page", or the model name: Sermon, NewsPost, Event, Ministry, Campaign.
+  entity   String
+  entityId String
+  visitor  String
+  day      DateTime @db.Date
+  /// From the Telegram app rather than the website.
+  app      Boolean  @default(false)
+  lang     String?
+  views    Int      @default(1)
+  /// Started the video or audio.
+  played   Boolean  @default(false)
+  /// Stayed at least 30 seconds.
+  read     Boolean  @default(false)
+  lastAt   DateTime @default(now())
+
+  @@id([entity, entityId, visitor, day])
+  @@index([day])
 }

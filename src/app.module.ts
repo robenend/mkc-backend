@@ -31,6 +31,7 @@ import { TelegramAccountController, TelegramWebhookController } from './telegram
 import { TelegramService } from './telegram/telegram.service';
 import { NotificationService } from './notifications/notifications.service';
 import { PrismaModule } from './prisma.service';
+import { ReachController, SeenController } from './reach/reach.controller';
 import { PublicController } from './public/public.controller';
 import { SettingsController } from './settings/settings.controller';
 import { SettingsService } from './settings/settings.service';
@@ -55,6 +56,8 @@ import { UsersController } from './users/users.controller';
     HealthController,
     AuthController,
     PublicController,
+    SeenController,
+    ReachController,
     PublicSubmissionsController,
     PublicGivingController,
     PublicApplicationsController,

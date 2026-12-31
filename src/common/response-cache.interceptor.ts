@@ -38,6 +38,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       if (/^\/api\/v1\/manage\/translations\/.+\/suggest$/.test(path)) return next.handle(); // saves nothing
+      if (path === '/api/v1/public/seen') return next.handle(); // counting a visit changes nothing visitors see
       if (path.startsWith('/api/v1/learn/')) return next.handle(); // a student's own progress, never on the public site
       return next.handle().pipe(tap(() => this.clear()));
     }

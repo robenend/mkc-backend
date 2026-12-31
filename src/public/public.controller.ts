@@ -16,11 +16,11 @@ const sermonInclude = {
 };
 const sermonListSelect = {
   id: true, slug: true, title: true, preachedOn: true, scripture: true, description: true,
-  audioUrl: true, videoUrl: true, imageUrl: true, imageAlt: true, ...sermonInclude,
+  audioUrl: true, videoUrl: true, imageUrl: true, imageAlt: true, showViews: true, ...sermonInclude,
 };
 const eventInclude = { branch: branchSummary, ministry: { select: { id: true, name: true, slug: true } } };
 const newsListSelect = {
-  id: true, slug: true, title: true, excerpt: true, imageUrl: true, imageAlt: true, publishAt: true, createdAt: true,
+  id: true, slug: true, title: true, excerpt: true, imageUrl: true, imageAlt: true, publishAt: true, createdAt: true, showViews: true,
   category: { select: { id: true, name: true, slug: true } }, branch: branchSummary,
 };
 const staffSelect = {
@@ -31,6 +31,22 @@ const staffSelect = {
 /** Strip contact details from staff who have not opted in to showing them. */
 function publicStaff<T extends { showContact: boolean; email: string | null; phone: string | null }>(s: T) {
   return s.showContact ? s : { ...s, email: null, phone: null };
+}
+
+type Counted = { id: string; showViews?: boolean; views?: number };
+/** Adds `views` to items that show it, in place. For the others nothing is sent, not even that it is hidden. */
+export async function addViews(prisma: Pick<PrismaService, 'contentVisit'>, groups: Record<string, unknown>) {
+  const rows = ['Sermon', 'NewsPost', 'Event'].flatMap((entity) => [groups[entity]].flat().filter((r): r is Counted => !!r).map((row) => ({ entity, row })));
+  const shown = rows.filter(({ row }) => row.showViews);
+  if (shown.length) {
+    const sums = await prisma.contentVisit.groupBy({
+      by: ['entity', 'entityId'], _sum: { views: true },
+      where: { OR: [...new Set(shown.map((r) => r.entity))].map((entity) => ({ entity, entityId: { in: shown.filter((r) => r.entity === entity).map((r) => r.row.id) } })) },
+    });
+    const views = new Map(sums.map((x) => [`${x.entity}:${x.entityId}`, x._sum.views ?? 0]));
+    for (const { entity, row } of shown) row.views = views.get(`${entity}:${row.id}`) ?? 0;
+  }
+  for (const { row } of rows) delete row.showViews;
 }
 
 /** Active campaigns: published, started, and not yet ended. */
@@ -60,6 +76,11 @@ export class PublicController {
     private readonly settings: SettingsService,
     private readonly translations: TranslationService,
   ) {}
+
+  /** Before sending: texts in the visitor's language, and view counts for the items whose editors chose to show them. */
+  private async finish(lang: unknown, groups: Record<string, unknown>) {
+    await Promise.all([this.translations.localize(lang, groups), addViews(this.prisma, groups)]);
+  }
 
   @Get('site')
   async site(@Query('lang') lang?: string) {
@@ -107,7 +128,7 @@ export class PublicController {
         this.prisma.staffMember.count({ where: { published: true } }),
       ]).then(([ministries, sermons, events, staff]) => ({ ministries, sermons, events, staff })),
     ]);
-    await this.translations.localize(lang, { Ministry: ministries, Sermon: sermons, NewsPost: news, Event: events, Campaign: campaigns });
+    await this.finish(lang, { Ministry: ministries, Sermon: sermons, NewsPost: news, Event: events, Campaign: campaigns });
     return { ministries, sermons, news, events, campaigns: await withTotals(this.prisma, campaigns), counts };
   }
 
@@ -155,7 +176,7 @@ export class PublicController {
       }),
       this.prisma.campaign.findMany({ where: { AND: [activeCampaignWhere(now), mine] }, take: 3 }),
     ]);
-    await this.translations.localize(lang, { Branch: branch, StaffMember: staff, Ministry: ministries, Event: events, Sermon: sermons, NewsPost: news, Campaign: campaigns });
+    await this.finish(lang, { Branch: branch, StaffMember: staff, Ministry: ministries, Event: events, Sermon: sermons, NewsPost: news, Campaign: campaigns });
     return {
       branch,
       staff: staff.map(publicStaff),
@@ -229,7 +250,7 @@ export class PublicController {
     const at = all.findIndex((x) => x.id === ministry.id);
     const prev = at > 0 ? all[at - 1] : null;
     const next = at >= 0 && at < all.length - 1 ? all[at + 1] : null;
-    await this.translations.localize(lang, { Ministry: [ministry, ...all], StaffMember: leaders, Event: events, NewsPost: news, Sermon: sermons });
+    await this.finish(lang, { Ministry: [ministry, ...all], StaffMember: leaders, Event: events, NewsPost: news, Sermon: sermons });
     return { ministry, leaders: leaders.map(publicStaff), events, news, sermons, others: all, prev, next };
   }
 
@@ -259,7 +280,7 @@ export class PublicController {
       this.prisma.sermon.findMany({ where, orderBy: { preachedOn: 'desc' }, skip, take, select: sermonListSelect }),
       this.prisma.sermon.count({ where }),
     ]);
-    await this.translations.localize(query.lang, { Sermon: items });
+    await this.finish(query.lang, { Sermon: items });
     return { items, total, page, pageSize };
   }
 
@@ -309,7 +330,7 @@ export class PublicController {
     ]);
     // "More messages": same series or preacher first, topped up with the latest.
     const more = [...related, ...latest.filter((x) => !related.some((r) => r.id === x.id))].slice(0, 3);
-    await this.translations.localize(lang, { Sermon: [sermon, newer, older, ...more] });
+    await this.finish(lang, { Sermon: [sermon, newer, older, ...more] });
     return { ...sermon, newer, older, more };
   }
 
@@ -329,7 +350,7 @@ export class PublicController {
       this.prisma.event.findMany({ where, orderBy: { startsAt: past ? 'desc' : 'asc' }, skip, take, include: eventInclude }),
       this.prisma.event.count({ where }),
     ]);
-    await this.translations.localize(query.lang, { Event: items });
+    await this.finish(query.lang, { Event: items });
     return { items, total, page, pageSize };
   }
 
@@ -346,7 +367,7 @@ export class PublicController {
       include: eventInclude,
     });
     const more = [...upcoming.filter((x) => event.ministryId && x.ministryId === event.ministryId), ...upcoming.filter((x) => !event.ministryId || x.ministryId !== event.ministryId)].slice(0, 3);
-    await this.translations.localize(lang, { Event: [event, ...more] });
+    await this.finish(lang, { Event: [event, ...more] });
     return { ...event, more };
   }
 
@@ -364,7 +385,7 @@ export class PublicController {
       this.prisma.newsPost.count({ where }),
       this.prisma.category.findMany({ where: { posts: { some: publicContentWhere() } }, orderBy: { name: 'asc' }, select: { id: true, name: true, slug: true } }),
     ]);
-    await this.translations.localize(query.lang, { NewsPost: items, Category: categories });
+    await this.finish(query.lang, { NewsPost: items, Category: categories });
     return { items, total, page, pageSize, categories };
   }
 
@@ -394,7 +415,7 @@ export class PublicController {
     const recent = stream.filter((x) => x.id !== post.id).slice(0, 4);
     const newer = at > 0 ? stream[at - 1] : null;
     const older = at >= 0 && at < stream.length - 1 ? stream[at + 1] : null;
-    await this.translations.localize(lang, { NewsPost: [post, ...recent, newer, older], Category: categories });
+    await this.finish(lang, { NewsPost: [post, ...recent, newer, older], Category: categories });
     return {
       ...post,
       recent,
@@ -488,7 +509,7 @@ export class PublicController {
         select: { id: true, slug: true, name: true, city: true, region: true },
       }),
     ]);
-    await this.translations.localize(lang, { Sermon: sermons, NewsPost: news, Event: events, Ministry: ministries, Branch: branches });
+    await this.finish(lang, { Sermon: sermons, NewsPost: news, Event: events, Ministry: ministries, Branch: branches });
     return { query: q, sermons, news, events, ministries, branches };
   }
 }

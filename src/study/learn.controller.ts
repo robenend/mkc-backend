@@ -35,11 +35,11 @@ export class StudentGuard implements CanActivate {
 }
 const CurrentStudent = createParamDecorator((_: unknown, ctx: ExecutionContext): Student => ctx.switchToHttp().getRequest().student);
 
-/** Weeks and items in order, without lesson texts or questions. */
+/** Weeks and items in order, with the Bible readings but without lesson texts or questions. */
 const OUTLINE = {
   weeks: {
     orderBy: { position: 'asc' },
-    select: { id: true, title: true, summary: true, items: { orderBy: { position: 'asc' }, select: { id: true, kind: true, title: true } } },
+    select: { id: true, title: true, summary: true, items: { orderBy: { position: 'asc' }, select: { id: true, kind: true, title: true, passage: true } } },
   },
 } as const;
 
@@ -61,7 +61,7 @@ export class LearnController {
       this.prisma.studyMember.findMany({
         where: { ...own(student), status: { not: 'DROPPED' }, class: { status: { in: ['OPEN', 'CLOSED'] } } },
         orderBy: { joinedAt: 'desc' },
-        include: { class: { include: OUTLINE }, progress: { where: { doneAt: { not: null } }, select: { itemId: true } } },
+        include: { class: { include: OUTLINE }, progress: { where: { doneAt: { not: null } }, select: { itemId: true, bestScore: true } } },
       }),
       this.prisma.studyClass.findMany({
         where: { ...joinable(student), members: { none: own(student) } },
@@ -80,9 +80,19 @@ export class LearnController {
       name: student.name.split(/\s+/)[0],
       language,
       church: settings.organization?.shortName || settings.organization?.name || '',
+      // What they have done across all classes, for their own page.
+      stats: {
+        lessons: mine.reduce((n, m) => n + m.progress.filter((p) => p.bestScore === null).length, 0),
+        quizzes: mine.reduce((n, m) => n + m.progress.filter((p) => p.bestScore !== null).length, 0),
+        perfect: mine.reduce((n, m) => n + m.progress.filter((p) => p.bestScore === 100).length, 0),
+        weeks: mine.reduce((n, m) => { const done = new Set(m.progress.map((p) => p.itemId)); return n + m.class.weeks.filter((w) => w.items.length && w.items.every((i) => done.has(i.id))).length; }, 0),
+        classes: mine.filter((m) => m.status === 'COMPLETED').length,
+      },
       classes: mine.map(({ class: c, progress, status }) => {
         const v = studentView(c, new Set(progress.map((p) => p.itemId)), now);
-        return { id: c.id, title: c.title, imageUrl: c.imageUrl, closed: c.status === 'CLOSED', completed: status === 'COMPLETED', percent: v.percent, finished: v.finished, total: v.total, weeks: c.weeks.length, next: c.weeks.flatMap((w) => w.items).find((i) => i.id === v.nextId) ?? null };
+        const state = new Map(v.weeks.flatMap((w) => w.items.map((i) => [i.id, i])));
+        const steps = c.weeks.flatMap((w) => w.items.map((i) => ({ ...i, ...state.get(i.id)! })));
+        return { id: c.id, title: c.title, imageUrl: c.imageUrl, closed: c.status === 'CLOSED', completed: status === 'COMPLETED', percent: v.percent, finished: v.finished, total: v.total, weeks: c.weeks.length, nextId: v.nextId, steps };
       }),
       open: open.map(({ _count, ...c }) => ({ ...c, weeks: _count.weeks })),
     };
