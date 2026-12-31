@@ -78,7 +78,7 @@ function localParts(d: Date) {
   };
 }
 
-const ETHIOPIAN_MONTHS: Record<Lang, string[]> = {
+export const ETHIOPIAN_MONTHS: Record<Lang, string[]> = {
   en: ['Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit', 'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'],
   am: ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'],
   om: ['Fulbaana', 'Onkoloolessa', 'Sadaasa', 'Muddee', 'Amajjii', 'Guraandhala', 'Bitootessa', 'Ebla', 'Caamsaa', 'Waxabajjii', 'Adoolessa', 'Hagayya', 'Qaammee'],
@@ -244,19 +244,68 @@ const T = {
     om: 'Akka {name}tti walqabattaniittu. Ergaan waldaa irraa ofumaan as dhufa.',
   },
   helpShare: {
-    en: 'To connect, press “Share my phone number” below, or open the link the church gave you.',
-    am: 'ለመገናኘት ከታች «ስልክ ቁጥሬን አጋራ» የሚለውን ይጫኑ፣ ወይም ቤተ ክርስቲያኑ የሰጠዎትን ሊንክ ይክፈቱ።',
-    om: 'Walqabachuuf gaditti “Lakkoofsa bilbilaa koo qoodi” tuqaa, ykn liinkii waldaan isiniif kenne banaa.',
+    en: 'If you are already registered at church, press “Share my phone number”. If you are new, press “Register”.',
+    am: 'በቤተ ክርስቲያኑ ከተመዘገቡ «ስልክ ቁጥሬን አጋራ» የሚለውን ይጫኑ። አዲስ ከሆኑ «ተመዝገብ» የሚለውን ይጫኑ።',
+    om: 'Waldaa keessatti yoo galmooftan “Lakkoofsa bilbilaa koo qoodi” tuqaa. Haaraa yoo taatan “Galmaa’i” tuqaa.',
   },
   sharePhone: { en: 'Share my phone number', am: 'ስልክ ቁጥሬን አጋራ', om: 'Lakkoofsa bilbilaa koo qoodi' },
   phoneThanks: { en: 'Thank you! We found you in the church register.', am: 'እናመሰግናለን! በቤተ ክርስቲያኑ መዝገብ ውስጥ አግኝተንዎታል።', om: 'Galatoomaa! Galmee waldaa keessatti isin argineerra.' },
   phoneUnknownTitle: { en: 'Number not found', am: 'ቁጥሩ አልተገኘም', om: 'Lakkoofsi hin argamne' },
   phoneUnknown: {
-    en: 'We couldn’t match this number to one person in the church register. Ask the church office to save it as your Telegram number, then share it again.',
-    am: 'ይህን ቁጥር በቤተ ክርስቲያኑ መዝገብ ውስጥ ካለ አንድ ሰው ጋር ማዛመድ አልቻልንም። የቤተ ክርስቲያኑ ቢሮ እንደ ቴሌግራም ቁጥርዎ እንዲመዘግበው ይጠይቁ፣ ከዚያ እንደገና ያጋሩት።',
-    om: 'Lakkoofsa kana nama tokko galmee waldaa keessa jiru wajjin walsimsiisuu hin dandeenye. Waajjirri waldaa akka lakkoofsa Telegraamii keessaniitti akka galmeessu gaafadhaa, sana booda irra deebiin qoodaa.',
+    en: 'We couldn’t match this number to one person in the church register. If you are new, press “Register”. If you are already registered, ask the church office to save it as your Telegram number.',
+    am: 'ይህን ቁጥር በቤተ ክርስቲያኑ መዝገብ ውስጥ ካለ አንድ ሰው ጋር ማዛመድ አልቻልንም። አዲስ ከሆኑ «ተመዝገብ» የሚለውን ይጫኑ። ከተመዘገቡ ደግሞ የቤተ ክርስቲያኑ ቢሮ እንደ ቴሌግራም ቁጥርዎ እንዲመዘግበው ይጠይቁ።',
+    om: 'Lakkoofsa kana nama tokko galmee waldaa keessa jiru wajjin walsimsiisuu hin dandeenye. Haaraa yoo taatan “Galmaa’i” tuqaa. Yoo galmooftan, waajjirri waldaa akka lakkoofsa Telegraamii keessaniitti akka galmeessu gaafadhaa.',
   },
   phoneOwnOnly: { en: 'Please share your own number with the button below.', am: 'እባክዎ ከታች ባለው ቁልፍ የራስዎን ቁጥር ያጋሩ።', om: 'Maaloo lakkoofsa mataa keessanii qabduu gadiitiin qoodaa.' },
+
+  // Registering in the chat
+  regButton: { en: 'Register', am: 'ተመዝገብ', om: 'Galmaa’i' },
+  regTitle: { en: 'Registration', am: 'ምዝገባ', om: 'Galmee' },
+  regIntro: { en: 'Five short questions. Only the church’s leaders see your answers.', am: 'አምስት አጫጭር ጥያቄዎች። መልሶችዎን የሚያዩት የቤተ ክርስቲያኑ መሪዎች ብቻ ናቸው።', om: 'Gaaffii gaggabaaboo shan. Deebii keessan hoggantoota waldaa qofatu arga.' },
+  regName: { en: 'Name', am: 'ስም', om: 'Maqaa' },
+  regGender: { en: 'Gender', am: 'ጾታ', om: 'Saala' },
+  regBirth: { en: 'Date of birth', am: 'የልደት ቀን', om: 'Guyyaa dhalootaa' },
+  regPhone: { en: 'Phone', am: 'ስልክ', om: 'Bilbila' },
+  regArea: { en: 'Area', am: 'አካባቢ', om: 'Naannoo' },
+  regAskName: { en: 'What is your full name?', am: 'ሙሉ ስምዎ ማን ነው?', om: 'Maqaan keessan guutuun eenyu?' },
+  regHintName: { en: 'Write your name and your father’s name.', am: 'የእርስዎን ስምና የአባትዎን ስም ይጻፉ።', om: 'Maqaa keessanii fi maqaa abbaa keessanii barreessaa.' },
+  regAskGender: { en: 'Are you male or female?', am: 'ጾታዎ ምንድን ነው?', om: 'Saalli keessan maali?' },
+  regMale: { en: 'Male', am: 'ወንድ', om: 'Dhiira' },
+  regFemale: { en: 'Female', am: 'ሴት', om: 'Dubartii' },
+  regAskBirth: { en: 'When were you born?', am: 'የተወለዱት መቼ ነው?', om: 'Yoom dhalattan?' },
+  regHintBirthEt: { en: 'Day, month and year in the Ethiopian calendar, for example 15/4/2000.', am: 'ቀን፣ ወርና ዓመት በኢትዮጵያ አቆጣጠር፣ ለምሳሌ 15/4/2000።', om: 'Guyyaa, ji’aa fi waggaa lakkoofsa Itoophiyaatiin, fakkeenyaaf 15/4/2000.' },
+  regHintBirthInt: { en: 'Day, month and year in the international calendar, for example 24/12/2007.', am: 'ቀን፣ ወርና ዓመት በአውሮፓ አቆጣጠር፣ ለምሳሌ 24/12/2007።', om: 'Guyyaa, ji’aa fi waggaa lakkoofsa idil-addunyaatiin, fakkeenyaaf 24/12/2007.' },
+  regEthiopian: { en: 'Ethiopian', am: 'የኢትዮጵያ', om: 'Kan Itoophiyaa' },
+  regInternational: { en: 'International', am: 'የአውሮፓ', om: 'Idil-addunyaa' },
+  regAskPhone: { en: 'What is your phone number?', am: 'ስልክ ቁጥርዎ ስንት ነው?', om: 'Lakkoofsi bilbila keessanii meeqa?' },
+  regHintPhone: { en: 'Press the button below, or write another number.', am: 'ከታች ያለውን ቁልፍ ይጫኑ፣ ወይም ሌላ ቁጥር ይጻፉ።', om: 'Qabduu gadii tuqaa, yookiin lakkoofsa biraa barreessaa.' },
+  regAskArea: { en: 'Which area do you live in?', am: 'የሚኖሩት የት አካባቢ ነው?', om: 'Naannoo kam jiraattu?' },
+  regHintArea: { en: 'For example a kebele or a well-known place nearby.', am: 'ለምሳሌ ቀበሌ ወይም በአቅራቢያ ያለ የታወቀ ቦታ።', om: 'Fakkeenyaaf ganda yookiin bakka beekamaa dhihoo jiru.' },
+  regSkip: { en: 'Skip', am: 'እለፍ', om: 'Irra darbi' },
+  regBack: { en: 'Back', am: 'ተመለስ', om: 'Duubatti' },
+  regCancel: { en: 'Cancel', am: 'ሰርዝ', om: 'Haqi' },
+  regCheck: { en: 'Is everything right?', am: 'ሁሉም ትክክል ነው?', om: 'Hundi sirriidhaa?' },
+  regCheckHint: { en: 'A church leader checks it, then you are registered.', am: 'የቤተ ክርስቲያኑ መሪ ካየው በኋላ ይመዘገባሉ።', om: 'Hogganaan waldaa erga ilaalee booda ni galmooftu.' },
+  regSend: { en: 'Send', am: 'ላክ', om: 'Ergi' },
+  regChange: { en: 'Change', am: 'አስተካክል', om: 'Sirreessi' },
+  regChangeWhat: { en: 'What do you want to change?', am: 'የቱን ማስተካከል ይፈልጋሉ?', om: 'Maal sirreessuu barbaaddu?' },
+  regSentTitle: { en: 'Thank you! We have received it.', am: 'እናመሰግናለን! ደርሶናል።', om: 'Galatoomaa! Nu ga’eera.' },
+  regSent: { en: 'A church leader will check it. You will get a message here when you are registered.', am: 'የቤተ ክርስቲያኑ መሪ ያየዋል። ሲመዘገቡ እዚህ መልእክት ይደርስዎታል።', om: 'Hogganaan waldaa ni ilaala. Yeroo galmooftan ergaan as isin ga’a.' },
+  regWaitingTitle: { en: 'Your registration is waiting', am: 'ምዝገባዎ በመጠበቅ ላይ ነው', om: 'Galmeen keessan eegaa jira' },
+  regWaiting: { en: 'We have your details. A church leader will check them, and you will get a message here.', am: 'መረጃዎ ደርሶናል። የቤተ ክርስቲያኑ መሪ ያየዋል፣ መልእክትም እዚህ ይደርስዎታል።', om: 'Odeeffannoon keessan nu ga’eera. Hogganaan waldaa ni ilaala, ergaanis as isin ga’a.' },
+  regAlready: { en: 'You are already registered. Send /learn to open your classes.', am: 'አስቀድመው ተመዝግበዋል። ክፍሎችዎን ለመክፈት /learn ብለው ይላኩ።', om: 'Duraanuu galmooftaniittu. Kutaalee keessan banuuf /learn ergaa.' },
+  regCancelled: { en: 'Cancelled. Nothing was saved. Send /register to begin again.', am: 'ተሰርዟል። ምንም አልተቀመጠም። እንደገና ለመጀመር /register ብለው ይላኩ።', om: 'Haqameera. Wanti kuufame hin jiru. Irra deebitanii jalqabuuf /register ergaa.' },
+  regTooYoung: { en: 'Thank you! For children under {n}, please ask a parent to register you at the church office. We look forward to seeing you.', am: 'እናመሰግናለን! ከ{n} ዓመት በታች ያሉ ልጆችን ወላጅ በቤተ ክርስቲያኑ ቢሮ እንዲያስመዘግብ እባክዎ ይጠይቁ። በደስታ እንጠብቅዎታለን።', om: 'Galatoomaa! Ijoollee waggaa {n} gadiif, maatiin waajjira waldaatti akka galmeessu gaafadhaa. Gammachuun isin eegna.' },
+  regBadName: { en: 'Please write your name and your father’s name, with letters only.', am: 'እባክዎ ስምዎንና የአባትዎን ስም በፊደላት ብቻ ይጻፉ።', om: 'Maaloo maqaa keessanii fi maqaa abbaa keessanii qubee qofaan barreessaa.' },
+  regBadBirth: { en: 'I couldn’t read that date. Write it as in the example, and check which calendar is ticked.', am: 'ቀኑን ማንበብ አልቻልኩም። በምሳሌው መሠረት ይጻፉት፣ የተመረጠውንም የቀን አቆጣጠር ይመልከቱ።', om: 'Guyyaa sana dubbisuu hin dandeenye. Akka fakkeenyaatti barreessaa, lakkoofsa filatames ilaalaa.' },
+  regBadPhone: { en: 'That doesn’t look like a phone number. Press the button, or write it like 0911 22 33 44.', am: 'ይህ ስልክ ቁጥር አይመስልም። ቁልፉን ይጫኑ፣ ወይም እንደ 0911 22 33 44 አድርገው ይጻፉ።', om: 'Kun lakkoofsa bilbilaa hin fakkaatu. Qabduu tuqaa, yookiin akka 0911 22 33 44tti barreessaa.' },
+  regBadArea: { en: 'Please write it in a few words.', am: 'እባክዎ በጥቂት ቃላት ይጻፉት።', om: 'Maaloo jechoota muraasaan barreessaa.' },
+  regUseButtons: { en: 'Please use the buttons.', am: 'እባክዎ ቁልፎቹን ይጠቀሙ።', om: 'Maaloo qabduuwwan fayyadamaa.' },
+  regApproved: { en: 'You are registered, {name}!', am: 'ተመዝግበዋል፣ {name}!', om: 'Galmooftaniittu, {name}!' },
+  regApprovedLead: { en: 'Welcome to the church family. Messages from the church will arrive here.', am: 'እንኳን ወደ ቤተ ክርስቲያን ቤተሰብ በደህና መጡ። ከቤተ ክርስቲያኑ የሚላኩ መልእክቶች እዚህ ይደርሳሉ።', om: 'Baga gara maatii waldaatti nagaan dhuftan. Ergaan waldaa irraa as dhufa.' },
+  regDeclinedTitle: { en: 'About your registration', am: 'ስለ ምዝገባዎ', om: 'Waa’ee galmee keessanii' },
+  regDeclined: { en: 'We couldn’t complete it this time. Please talk to the church office; they will be glad to help.', am: 'በዚህ ጊዜ ልናጠናቅቀው አልቻልንም። እባክዎ የቤተ ክርስቲያኑን ቢሮ ያነጋግሩ፣ በደስታ ይረዱዎታል።', om: 'Yeroo kana xumuruu hin dandeenye. Maaloo waajjira waldaa haasofsiisaa, gammachuun isin gargaaru.' },
+  cmdRegister: { en: 'Register with the church', am: 'በቤተ ክርስቲያኑ ይመዝገቡ', om: 'Waldaatti galmaa’aa' },
 
   // Self-paced classes
   learnTitle: { en: 'My classes', am: 'ክፍሎቼ', om: 'Kutaalee koo' },
@@ -322,6 +371,7 @@ const LABELS: Record<string, Text> = {
   'membership application': { en: 'membership application', am: 'የአባልነት ማመልከቻ', om: 'iyyannoo miseensummaa' },
   'baptism registration': { en: 'baptism registration', am: 'የጥምቀት ምዝገባ', om: 'galmee cuuphaa' },
   'transfer application': { en: 'transfer application', am: 'የዝውውር ማመልከቻ', om: 'iyyannoo jijjiirraa' },
+  registration: { en: 'registration', am: 'ምዝገባ', om: 'galmee' },
   application: { en: 'application', am: 'ማመልከቻ', om: 'iyyannoo' },
   'prayer request': { en: 'prayer request', am: 'የጸሎት ጥያቄ', om: 'gaaffii kadhannaa' },
   'contact message': { en: 'contact message', am: 'የመገናኛ መልእክት', om: 'ergaa quunnamtii' },
@@ -527,6 +577,9 @@ export const learnMenu = (ctx: Ctx, ready: boolean) =>
 
 /* ------------------------------------------------------------------------------ bot conversation */
 
+export const registrationApproved = (ctx: Ctx, name: string) => card({ icon: '🎉', title: tr('regApproved', ctx.lang, { name: name.split(/\s+/)[0] }), church: ctx.church, lang: ctx.lang, lead: escapeHtml(tr('regApprovedLead', ctx.lang)), footer: tr('footCommands', ctx.lang) });
+export const registrationDeclined = (ctx: Ctx) => card({ icon: '💬', title: tr('regDeclinedTitle', ctx.lang), church: ctx.church, lang: ctx.lang, lead: escapeHtml(tr('regDeclined', ctx.lang)) });
+
 export const phoneThanks = (ctx: Ctx) => `✅ ${escapeHtml(tr('phoneThanks', ctx.lang))}`;
 export const phoneOwnOnly = (ctx: Ctx) => escapeHtml(tr('phoneOwnOnly', ctx.lang));
 export const phoneUnknown = (ctx: Ctx) => card({ icon: '🔎', title: tr('phoneUnknownTitle', ctx.lang), church: ctx.church, lang: ctx.lang, lead: escapeHtml(tr('phoneUnknown', ctx.lang)) });
@@ -559,7 +612,7 @@ export const notConnected = (ctx: Ctx) => card({ icon: 'ℹ️', title: tr('help
 /** /help and the reply to anything the bot does not understand. */
 export function help(ctx: Ctx, connectedAs: string | null): string {
   const commands = [
-    ...(connectedAs ? [`/learn · ${escapeHtml(tr('cmdLearn', ctx.lang))}`] : []),
+    connectedAs ? `/learn · ${escapeHtml(tr('cmdLearn', ctx.lang))}` : `/register · ${escapeHtml(tr('cmdRegister', ctx.lang))}`,
     `/language · ${escapeHtml(tr('cmdLanguage', ctx.lang))}`,
     `/help · ${escapeHtml(tr('cmdHelp', ctx.lang))}`,
     `/stop · ${escapeHtml(tr('cmdStop', ctx.lang))}`,
@@ -576,6 +629,7 @@ export function help(ctx: Ctx, connectedAs: string | null): string {
 export const commandList = (lang: Lang) => [
   { command: 'start', description: tr('cmdStart', lang) },
   { command: 'learn', description: tr('cmdLearn', lang) },
+  { command: 'register', description: tr('cmdRegister', lang) },
   { command: 'language', description: tr('cmdLanguage', lang) },
   { command: 'help', description: tr('cmdHelp', lang) },
   { command: 'stop', description: tr('cmdStop', lang) },

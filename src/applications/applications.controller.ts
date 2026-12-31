@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { Person, PersonStage, Prisma } from '@prisma/client';
+import { Application, Person, PersonStage, Prisma } from '@prisma/client';
 import { Response } from 'express';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -17,10 +17,14 @@ import { sniffMatches } from '../media/media.controller';
 import { StorageService } from '../media/storage.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma.service';
+import { StudyService } from '../study/study.service';
+import { TelegramService } from '../telegram/telegram.service';
 import { findPeopleByPhone } from '../common/phone';
-import { APPLICATION_SCHEMAS, ApplicationTypeKey, DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS } from './forms';
+import { APPLICATION_SCHEMAS, DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS } from './forms';
 
 const typeSchema = z.enum(['MEMBERSHIP', 'BAPTISM', 'TRANSFER']);
+/** Also those that only come from the Telegram bot. */
+const anyTypeSchema = z.enum([...typeSchema.options, 'REGISTRATION']);
 
 export { findPeopleByPhone, normalizePhone } from '../common/phone';
 
@@ -82,6 +86,8 @@ const decisionSchema = z.object({
   note: optText(2000),
   /** Link to someone already in the register instead of creating a new person. */
   personId: optId(),
+  /** Put them in this group at the same time. */
+  groupId: optId(),
 });
 
 const updateSchema = z.object({
@@ -99,10 +105,12 @@ export class ManageApplicationsController {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly audit: AuditService,
+    private readonly telegram: TelegramService,
+    private readonly study: StudyService,
   ) {}
 
   private present(a: any) {
-    const { answersEnc, reviewNoteEnc, documents, ...rest } = a;
+    const { answersEnc, reviewNoteEnc, documents, telegramChatId: _chat, ...rest } = a;
     let answers: Record<string, unknown> = {};
     try {
       answers = JSON.parse(decryptOrNull(answersEnc) ?? '{}');
@@ -123,7 +131,7 @@ export class ManageApplicationsController {
     const { page, pageSize, skip, take } = pageParams(query, 25);
     const and: Prisma.ApplicationWhereInput[] = [];
     const type = str(query.type);
-    if (type) and.push({ type: typeSchema.parse(type) });
+    if (type) and.push({ type: anyTypeSchema.parse(type) });
     const status = str(query.status);
     if (status === 'OPEN') and.push({ status: { in: ['NEW', 'IN_REVIEW'] } });
     else if (status) and.push({ status: status as any });
@@ -200,7 +208,7 @@ export class ManageApplicationsController {
   @HttpCode(200)
   async decide(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     assertCan(user, 'applications', 'update');
-    const { decision, note, personId } = decisionSchema.parse(body);
+    const { decision, note, personId, groupId } = decisionSchema.parse(body);
     const app = await this.prisma.application.findUnique({ where: { id } });
     if (!app) throw new NotFoundException();
     if (app.status === 'APPROVED' || app.status === 'DECLINED') throw new BadRequestException('This application has already been decided.');
@@ -210,7 +218,8 @@ export class ManageApplicationsController {
     if (decision === 'approve') {
       const existing = personId ? await this.prisma.person.findUnique({ where: { id: personId } }) : null;
       if (personId && !existing) throw new BadRequestException('That person is no longer in the register');
-      person = await this.applyToPerson(app.type as ApplicationTypeKey, answers, existing);
+      if (groupId && !(await this.prisma.peopleGroup.count({ where: { id: groupId } }))) throw new BadRequestException('That group no longer exists');
+      person = await this.applyToPerson(app.type, answers, existing);
     }
     const updated = await this.prisma.application.update({
       where: { id },
@@ -224,14 +233,21 @@ export class ManageApplicationsController {
       include: { documents: true, person: { select: { id: true, fullName: true, stage: true } }, reviewedBy: { select: { id: true, name: true } } },
     });
     await this.audit.log(user, decision, 'Application', id, { summary: `${app.type} application ${decision === 'approve' ? 'approved' : 'declined'}: ${app.fullName}` });
+    // Told only now that everything is saved. A message that cannot be delivered does not undo the decision.
+    if (person && groupId) await this.prisma.groupMember.createMany({ data: [{ groupId, personId: person.id }], skipDuplicates: true });
+    if (app.telegramChatId) {
+      if (person) await this.telegram.connectApproved(person, app.telegramChatId, app.language);
+      else await this.telegram.tellDeclined(app.telegramChatId, app.language);
+    }
+    if (person && groupId) await this.study.enrolGroups({ groupId });
     return this.present(updated);
   }
 
   /** Creates or fills in the person record from the answers. Never downgrades a stage or overwrites known details. */
-  private async applyToPerson(type: ApplicationTypeKey, a: Record<string, any>, existing: Person | null) {
+  private async applyToPerson(type: Application['type'], a: Record<string, any>, existing: Person | null) {
     const now = new Date();
     const baptized = a.baptized === 'yes';
-    const stage: PersonStage = type === 'BAPTISM' ? 'NEW_BELIEVER' : 'MEMBER';
+    const stage: PersonStage = type === 'BAPTISM' ? 'NEW_BELIEVER' : type === 'REGISTRATION' ? 'ATTENDER' : 'MEMBER';
     const keep = <T>(current: T | null | undefined, next: T | null | undefined) => current ?? next ?? null;
     const data = {
       fullName: existing?.fullName ?? a.fullName,
@@ -246,7 +262,7 @@ export class ManageApplicationsController {
       occupation: keep(existing?.occupation, a.occupation),
       stage: existing && STAGE_RANK[existing.stage] >= STAGE_RANK[stage] ? existing.stage : stage,
       consentContact: true,
-      ...(type !== 'BAPTISM' ? { membershipDate: existing?.membershipDate ?? now } : {}),
+      ...(type === 'MEMBERSHIP' || type === 'TRANSFER' ? { membershipDate: existing?.membershipDate ?? now } : {}),
       ...(baptized ? { baptized: true, baptismDate: keep(existing?.baptismDate, toDate(a.baptismDate)), baptismChurch: keep(existing?.baptismChurch, a.baptismChurch) } : {}),
       ...(type === 'TRANSFER' ? { previousChurch: keep(existing?.previousChurch, a.previousChurch) } : {}),
     };

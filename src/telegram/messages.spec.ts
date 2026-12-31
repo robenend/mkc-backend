@@ -142,7 +142,7 @@ describe('message catalog', () => {
   });
 
   it('has a command menu in each language', () => {
-    for (const l of M.LANGS) expect(M.commandList(l).map((c) => c.command)).toEqual(['start', 'learn', 'language', 'help', 'stop']);
+    for (const l of M.LANGS) expect(M.commandList(l).map((c) => c.command)).toEqual(['start', 'learn', 'register', 'language', 'help', 'stop']);
   });
 });
 

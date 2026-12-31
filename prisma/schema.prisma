@@ -574,6 +574,8 @@ enum ApplicationType {
   MEMBERSHIP
   BAPTISM
   TRANSFER
+  /// Basic details given in the Telegram bot.
+  REGISTRATION
 }
 
 enum ApplicationStatus {
@@ -585,25 +587,39 @@ enum ApplicationStatus {
 
 /// A form filled on the website. Answers are encrypted; name, phone and email too.
 model Application {
-  id            String                @id @default(cuid())
-  type          ApplicationType
-  status        ApplicationStatus     @default(NEW)
-  fullName      String
-  phone         String
-  email         String?
-  answersEnc    String
-  person        Person?               @relation(fields: [personId], references: [id], onDelete: SetNull)
-  personId      String?
-  reviewedBy    User?                 @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  reviewedById  String?
-  reviewedAt    DateTime?
-  reviewNoteEnc String?
-  documents     ApplicationDocument[]
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  id             String                @id @default(cuid())
+  type           ApplicationType
+  status         ApplicationStatus     @default(NEW)
+  fullName       String
+  phone          String
+  email          String?
+  answersEnc     String
+  /// Registrations from the bot: the chat to answer and connect, and the language used there.
+  telegramChatId String?
+  language       String?
+  person         Person?               @relation(fields: [personId], references: [id], onDelete: SetNull)
+  personId       String?
+  reviewedBy     User?                 @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNoteEnc  String?
+  documents      ApplicationDocument[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   @@index([type, status])
   @@index([createdAt])
+}
+
+/// A registration in the bot that is not finished yet. Deleted when it is sent or cancelled.
+model BotRegistration {
+  chatId    String   @id
+  step      String
+  /// The answers so far, as encrypted JSON.
+  data      String
+  /// The question that is waiting for an answer.
+  messageId Int?
+  updatedAt DateTime @updatedAt
 }
 
 /// An uploaded document (e.g. a transfer letter). Stored encrypted in private object storage.

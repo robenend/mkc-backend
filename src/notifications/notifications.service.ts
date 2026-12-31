@@ -44,7 +44,7 @@ export interface RequestInfo {
   restricted: boolean;
 }
 
-const APPLICATION_LABELS: Record<string, string> = { MEMBERSHIP: 'membership application', BAPTISM: 'baptism registration', TRANSFER: 'transfer application' };
+const APPLICATION_LABELS: Record<string, string> = { MEMBERSHIP: 'membership application', REGISTRATION: 'registration', BAPTISM: 'baptism registration', TRANSFER: 'transfer application' };
 
 const REQUEST_LABELS: Record<RequestInfo['type'], string> = { PRAYER: 'prayer request', CONTACT: 'contact message', VOLUNTEER: 'volunteer offer' };
 

@@ -10,7 +10,7 @@ import { Ctx, Lang, LANGUAGE_BUTTONS, Localization, resolveLanguage } from './me
 
 export { escapeHtml } from './messages';
 
-interface TgUser { id: number; first_name?: string; language_code?: string }
+interface TgUser { id: number; first_name?: string; last_name?: string; language_code?: string }
 type TgChat = { id: number; type: string; first_name?: string };
 
 export interface TgUpdate {
@@ -19,7 +19,7 @@ export interface TgUpdate {
   callback_query?: { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: TgChat } };
 }
 
-type InlineButton = { text: string; url?: string; callback_data?: string; web_app?: { url: string } };
+export type InlineButton = { text: string; url?: string; callback_data?: string; web_app?: { url: string } };
 
 /** Optional buttons under a message: one link button, or a full inline keyboard. */
 export interface Markup {
@@ -27,6 +27,18 @@ export interface Markup {
   keyboard?: InlineButton[][];
   /** Show a button that shares the person's own phone number (its label), or take that button away again. */
   sharePhone?: string | false;
+  /** With `sharePhone`: a second button that starts registering (its label). */
+  register?: string;
+}
+
+/** What a conversation in the chat is given: who wrote, what, and the language to answer in. */
+export interface ChatInput { chatId: string; ctx: Ctx; from?: TgUser; name?: string; text?: string; contact?: { phone_number: string; user_id?: number } }
+/** A conversation that takes over the chat while it runs (registration.service.ts). */
+export interface ChatHandler {
+  start(input: ChatInput): Promise<void>;
+  message(input: ChatInput): Promise<boolean>;
+  button(input: ChatInput, action: string, messageId: number): Promise<void>;
+  discard(chatId: string): Promise<boolean>;
 }
 
 /** Someone the bot writes to: a chat and the language they asked for (null = church default). */
@@ -46,6 +58,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Telegram');
   private username = config.telegram.username;
   private polling = false;
+  /** Set by RegistrationService when it starts. */
+  registration?: ChatHandler;
   private offset = 0;
   private abort?: AbortController;
 
@@ -231,11 +245,12 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const msg = update.message;
     if (!msg || msg.chat.type !== 'private') return;
     const chatId = String(msg.chat.id);
-    if (msg.contact) return this.handleContact(chatId, msg.contact, msg.from);
-    if (!msg.text) return;
+    if (msg.contact) return (await this.converse(chatId, msg)) ? undefined : this.handleContact(chatId, msg.contact, msg.from);
+    if (!msg.text) return void (await this.converse(chatId, msg));
     const [rawCommand, payload] = msg.text.trim().split(/\s+/, 2);
     const command = rawCommand.toLowerCase().replace(/@\w+$/, '');
     const tgLang = M.fromTelegramLanguage(msg.from?.language_code);
+    if (!command.startsWith('/') && (await this.converse(chatId, msg))) return;
 
     if (command === '/start') await this.prisma.studyGuest.updateMany({ where: { telegramId: chatId, stopped: true }, data: { stopped: false } });
     if (command === '/start' && payload && !payload.startsWith('c_')) {
@@ -273,7 +288,14 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       const c = await this.prisma.studyClass.findFirst({ where: { id: payload.slice(2), status: 'OPEN', access: { in: owner.person ? ['REGISTER', 'EVERYONE'] : ['EVERYONE'] } }, select: { id: true, title: true, startsOn: true } });
       if (c) return this.send(chatId, M.studyInvite(ctx, { className: c.title, startsOn: c.startsOn }), this.learnButton(ctx.lang, c.id));
     }
+    if (command === '/cancel' && (await this.converse(chatId, msg))) return;
+    const wantsRegister = command === '/register' || M.LANGS.some((l) => msg.text === `📝 ${M.tr('regButton', l)}`);
+    if (wantsRegister && this.registration) {
+      if (owner.person) return this.send(chatId, `✅ ${M.escapeHtml(M.tr('regAlready', ctx.lang))}`);
+      return this.registration.start(this.chatInput(chatId, ctx, msg));
+    }
     if (command === '/stop') {
+      await this.registration?.discard(chatId);
       const [g, u, p] = await Promise.all([
         this.prisma.studyGuest.updateMany({ where: { telegramId: chatId }, data: { stopped: true } }),
         this.prisma.user.updateMany({ where: { telegramChatId: chatId }, data: { telegramChatId: null } }),
@@ -291,7 +313,23 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
   /** Help; someone who is not connected yet also gets the button that shares their phone number. */
   private sendHelp(chatId: string, ctx: Ctx, name: string | null) {
-    return this.send(chatId, M.help(ctx, name), name ? undefined : { sharePhone: M.tr('sharePhone', ctx.lang) });
+    return this.send(chatId, M.help(ctx, name), name ? undefined : this.introduce(ctx));
+  }
+
+  /** The two ways in for someone we don't know: by the number in the register, or by registering. */
+  private introduce(ctx: Ctx): Markup {
+    return { sharePhone: M.tr('sharePhone', ctx.lang), register: this.registration && M.tr('regButton', ctx.lang) };
+  }
+
+  private chatInput(chatId: string, ctx: Ctx, m: { from?: TgUser; text?: string; contact?: ChatInput['contact'] }): ChatInput {
+    return { chatId, ctx, from: m.from, name: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' '), text: m.text?.trim(), contact: m.contact };
+  }
+
+  /** Gives a message to the conversation that is running, if any. */
+  private async converse(chatId: string, msg: NonNullable<TgUpdate['message']>): Promise<boolean> {
+    if (!this.registration) return false;
+    const ctx = await this.ctxFor(null, M.fromTelegramLanguage(msg.from?.language_code));
+    return this.registration.message(this.chatInput(chatId, ctx, msg));
   }
 
   /**
@@ -302,15 +340,22 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const tgLang = M.fromTelegramLanguage(from?.language_code);
     const before = await this.ownerOf(chatId);
     const ctx = await this.ctxFor(before.language, tgLang);
-    if (!from || contact.user_id !== from.id) return this.send(chatId, M.phoneOwnOnly(ctx), { sharePhone: M.tr('sharePhone', ctx.lang) });
+    if (!from || contact.user_id !== from.id) return this.send(chatId, M.phoneOwnOnly(ctx), this.introduce(ctx));
+    if (!(await this.connectByPhone(chatId, contact.phone_number, from))) return this.send(chatId, M.phoneUnknown(ctx), this.introduce(ctx));
+  }
+
+  /** Connects this chat to the one person in the register with this (Telegram-verified) number. False when there is none, or more than one. */
+  async connectByPhone(chatId: string, phone: string, from: TgUser): Promise<boolean> {
+    const tgLang = M.fromTelegramLanguage(from.language_code);
     const people = await this.prisma.person.findMany({
       where: { OR: [{ phone: { not: null } }, { telegramPhone: { not: null } }] },
       select: { id: true, fullName: true, phone: true, telegramPhone: true, language: true },
     });
-    const found = matchTelegramPhone(people, contact.phone_number);
-    if (found.length !== 1) return this.send(chatId, M.phoneUnknown(ctx), { sharePhone: M.tr('sharePhone', ctx.lang) });
+    const found = matchTelegramPhone(people, phone);
+    if (found.length !== 1) return false;
     const [person] = found;
-    const language = person.language ?? (tgLang && ctx.offered.includes(tgLang) ? tgLang : null);
+    const { offered } = await this.context();
+    const language = person.language ?? (tgLang && offered.includes(tgLang) ? tgLang : null);
     await this.prisma.person.updateMany({ where: { telegramChatId: chatId, id: { not: person.id } }, data: { telegramChatId: null } });
     await this.prisma.person.update({ where: { id: person.id }, data: { telegramChatId: chatId, telegramLinkCode: null, consentContact: true, ...(person.language ? {} : { language }) } });
     await this.adoptGuest(chatId, person.id);
@@ -319,6 +364,21 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const many = own.offered.length > 1;
     await this.send(chatId, M.welcome(own, person.fullName, 'person', many), many ? { keyboard: this.languageKeyboard(own.offered, own.lang) } : undefined);
     await this.offerLessons(person.id, chatId, own);
+    return true;
+  }
+
+  /** An approved registration: the chat now belongs to this person, who is told. */
+  async connectApproved(person: { id: string; fullName: string; language: string | null }, chatId: string, language: string | null) {
+    await this.prisma.person.updateMany({ where: { telegramChatId: chatId, id: { not: person.id } }, data: { telegramChatId: null } });
+    await this.prisma.person.update({ where: { id: person.id }, data: { telegramChatId: chatId, telegramLinkCode: null, consentContact: true, ...(person.language ? {} : { language }) } });
+    await this.adoptGuest(chatId, person.id);
+    const ctx = await this.ctxFor(person.language ?? language);
+    await this.send(chatId, M.registrationApproved(ctx, person.fullName));
+    await this.offerLessons(person.id, chatId, ctx);
+  }
+
+  async tellDeclined(chatId: string, language: string | null) {
+    await this.send(chatId, M.registrationDeclined(await this.ctxFor(language)));
   }
 
   /** Someone who took classes as a guest is now known: their classes and progress move to their record. */
@@ -345,6 +405,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
   /** A language button was pressed: save the choice for whoever owns the chat, and confirm. */
   private async handleCallback(q: NonNullable<TgUpdate['callback_query']>) {
     const chat = q.message?.chat;
+    if (chat?.type === 'private' && q.data?.startsWith('reg:') && this.registration) {
+      await this.call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => undefined);
+      const ctx = await this.ctxFor(null, M.fromTelegramLanguage(q.from.language_code));
+      return this.registration.button(this.chatInput(String(chat.id), ctx, { from: q.from }), q.data.slice(4), q.message!.message_id);
+    }
     const choice = q.data?.startsWith('lang:') ? q.data.slice(5) : null;
     if (!chat || chat.type !== 'private' || !M.isLang(choice)) {
       await this.call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => undefined);
@@ -402,7 +467,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
         ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
-        ...(markup?.sharePhone ? { reply_markup: { keyboard: [[{ text: `📱 ${markup.sharePhone}`, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } } : {}),
+        ...(markup?.sharePhone ? { reply_markup: { keyboard: [[{ text: `📱 ${markup.sharePhone}`, request_contact: true }], ...(markup.register ? [[{ text: `📝 ${markup.register}` }]] : [])], resize_keyboard: true, one_time_keyboard: true } } : {}),
         ...(markup?.sharePhone === false ? { reply_markup: { remove_keyboard: true } } : {}),
       });
       return true;
@@ -417,6 +482,28 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       this.log.warn(`Send failed: ${msg}`);
       return false;
     }
+  }
+
+  /** Sends a message with any keyboard and returns its id, for conversations that edit it later. */
+  async post(chatId: string, html: string, replyMarkup?: object): Promise<number | null> {
+    if (!this.enabled) return null;
+    try {
+      const sent = await this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) });
+      return sent.message_id ?? null;
+    } catch (e) {
+      this.log.warn(`Send failed: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  /** Rewrites a message the bot sent. With no text only its buttons are taken away. */
+  async editText(chatId: string, messageId: number, html: string | null, buttons: InlineButton[][] = []) {
+    if (!this.enabled) return;
+    const reply_markup = { inline_keyboard: buttons };
+    await (html === null
+      ? this.call('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup })
+      : this.call('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', reply_markup })
+    ).catch(() => undefined); // already so, or too old to change
   }
 
   /**

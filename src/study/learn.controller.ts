@@ -57,7 +57,7 @@ export class LearnController {
 
   @Get('me')
   async me(@CurrentStudent() student: Student, @Query('lang') lang?: string) {
-    const [mine, open, settings] = await Promise.all([
+    const [mine, open, settings, colours, groups] = await Promise.all([
       this.prisma.studyMember.findMany({
         where: { ...own(student), status: { not: 'DROPPED' }, class: { status: { in: ['OPEN', 'CLOSED'] } } },
         orderBy: { joinedAt: 'desc' },
@@ -69,6 +69,8 @@ export class LearnController {
         select: { id: true, title: true, description: true, imageUrl: true, startsOn: true, _count: { select: { weeks: true } } },
       }),
       this.settings.all() as Promise<Record<string, any>>,
+      this.colours(),
+      student.personId ? this.prisma.peopleGroup.findMany({ where: { members: { some: { personId: student.personId } } }, orderBy: { name: 'asc' }, select: { name: true } }) : [],
     ]);
     // Nothing for someone the church does not know yet: ask them to connect.
     if (!student.personId && !mine.length && !open.length) throw new ForbiddenException({ statusCode: 403, code: 'NOT_CONNECTED', message: 'Connect your phone number first.' });
@@ -79,6 +81,7 @@ export class LearnController {
       connected: !!student.personId,
       name: student.name.split(/\s+/)[0],
       language,
+      groups: groups.map((g) => g.name),
       church: settings.organization?.shortName || settings.organization?.name || '',
       // What they have done across all classes, for their own page.
       stats: {
@@ -92,10 +95,16 @@ export class LearnController {
         const v = studentView(c, new Set(progress.map((p) => p.itemId)), now);
         const state = new Map(v.weeks.flatMap((w) => w.items.map((i) => [i.id, i])));
         const steps = c.weeks.flatMap((w) => w.items.map((i) => ({ ...i, ...state.get(i.id)! })));
-        return { id: c.id, title: c.title, imageUrl: c.imageUrl, closed: c.status === 'CLOSED', completed: status === 'COMPLETED', percent: v.percent, finished: v.finished, total: v.total, weeks: c.weeks.length, nextId: v.nextId, steps };
+        return { id: c.id, colour: colours.get(c.id) ?? 0, title: c.title, imageUrl: c.imageUrl, closed: c.status === 'CLOSED', completed: status === 'COMPLETED', percent: v.percent, finished: v.finished, total: v.total, weeks: c.weeks.length, nextId: v.nextId, steps };
       }),
-      open: open.map(({ _count, ...c }) => ({ ...c, weeks: _count.weeks })),
+      open: open.map(({ _count, ...c }) => ({ ...c, colour: colours.get(c.id) ?? 0, weeks: _count.weeks })),
     };
+  }
+
+  /** Each class keeps its own colour: its place among all classes, so the first five all differ. */
+  private async colours(): Promise<Map<string, number>> {
+    const all = await this.prisma.studyClass.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } });
+    return new Map(all.map((c, i) => [c.id, i % 5]));
   }
 
   /** The student's place in a class, or 404. */
@@ -115,7 +124,7 @@ export class LearnController {
     const view = studentView(c, new Set(m.progress.filter((p) => p.doneAt).map((p) => p.itemId)), new Date());
     const scores = new Map(m.progress.map((p) => [p.itemId, p.bestScore]));
     return {
-      id: c.id, title: c.title, description: c.description, imageUrl: c.imageUrl, passPercent: c.passPercent, leader: c.leader?.name ?? null,
+      id: c.id, colour: (await this.colours()).get(c.id) ?? 0, title: c.title, description: c.description, imageUrl: c.imageUrl, passPercent: c.passPercent, leader: c.leader?.name ?? null,
       closed: c.status === 'CLOSED', completed: m.status === 'COMPLETED',
       percent: view.percent, finished: view.finished, total: view.total, nextId: view.nextId,
       weeks: c.weeks.map((w, i) => ({
@@ -163,10 +172,10 @@ export class LearnController {
   @Get('items/:id')
   async open(@CurrentStudent() student: Student, @Param('id') id: string, @Query('lang') lang?: string) {
     const { item, member, progress } = await this.item(student, id);
-    await this.translateItem(lang, member.classId, item);
+    await Promise.all([this.translateItem(lang, member.classId, item), this.study.localize(lang, [member.class])]);
     const done = !!progress?.doneAt;
     return {
-      id: item.id, classId: member.classId, kind: item.kind, title: item.title, passage: item.passage, body: item.body, videoUrl: item.videoUrl, fileUrl: item.fileUrl,
+      id: item.id, classId: member.classId, classTitle: member.class.title, week: member.class.weeks.findIndex((w) => w.id === item.weekId) + 1, colour: (await this.colours()).get(member.classId) ?? 0, kind: item.kind, title: item.title, passage: item.passage, body: item.body, videoUrl: item.videoUrl, fileUrl: item.fileUrl,
       done, closed: member.class.status === 'CLOSED', bestScore: progress?.bestScore ?? null, attempts: progress?.attempts ?? 0, passPercent: member.class.passPercent,
       // The right answers are only sent once the quiz has been passed.
       questions: (item.questions as unknown as Question[]).map((q) => ({ id: q.id, text: q.text, options: q.options, ...(done ? { answer: q.answer, explanation: q.explanation ?? null } : {}) })),

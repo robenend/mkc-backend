@@ -28,6 +28,7 @@ import { GroupsController } from './study/groups.controller';
 import { StudyService } from './study/study.service';
 import { StudyController } from './study/study.controller';
 import { TelegramAccountController, TelegramWebhookController } from './telegram/telegram.controller';
+import { RegistrationService } from './telegram/registration.service';
 import { TelegramService } from './telegram/telegram.service';
 import { NotificationService } from './notifications/notifications.service';
 import { PrismaModule } from './prisma.service';
@@ -88,6 +89,7 @@ import { UsersController } from './users/users.controller';
     AuditService,
     NotificationService,
     TelegramService,
+    RegistrationService,
     ClassRemindersService,
     StudyRemindersService,
     StudyService,
